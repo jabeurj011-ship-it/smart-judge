@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>مجلس الكود | الفحص المعماري متعدد الملفات</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@500;700;800&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="app-bar">
+    <div class="container app-bar-inner">
+      <div class="brand">
+        <span class="brand-badge">⚖️</span>
+        <div>
+          <h1>مجلس الكود</h1>
+          <p class="subtitle">توزيع ذكي عبر DeepSeek + مجلس فحص وتدقيق مزدوج</p>
+        </div>
+      </div>
+      <button id="toggleSettingsBtn" class="btn-tonal" type="button" aria-label="إعدادات الخادم">
+        ⚙️ الخادم
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- إعداد رابط دالة Supabase -->
+    <section id="settingsPanel" class="card settings-card hidden">
+      <label for="endpointInput" class="field-label">رابط Supabase Edge Function (council-proxy):</label>
+      <div class="input-row">
+        <input
+          type="url"
+          id="endpointInput"
+          dir="ltr"
+          placeholder="https://YOUR_PROJECT.supabase.co/functions/v1/council-proxy"
+        />
+        <button id="saveEndpointBtn" class="btn-primary" type="button">حفظ</button>
+      </div>
+      <small class="hint">يُحفظ الرابط محلياً في متصفح هاتفك فقط.</small>
+    </section>
+
+    <!-- منطقة الإدخال -->
+    <section class="card input-card">
+      <div class="toolbar">
+        <div class="mode-switch" role="group" aria-label="نوع الفحص">
+          <button type="button" class="chip active" data-mode="code">فحص كود / ملفات</button>
+          <button type="button" class="chip" data-mode="question">سؤال تقني معقد</button>
+        </div>
+
+        <div class="toolbar-actions">
+          <button type="button" id="voiceInputBtn" class="btn-outline" title="تحدث لإدخال السؤال أو الوصف صوتياً">
+            🎤 تحدث
+          </button>
+          <label class="btn-outline file-upload-btn" title="الرفع مفتوح لأي عدد من الملفات">
+            📂 رفع ملفات (مفتوح)
+            <input type="file" id="fileInput" multiple accept=".html,.htm,.js,.ts,.jsx,.tsx,.sql,.css,.json,.py,.php,.md,.txt" hidden />
+          </label>
+        </div>
+      </div>
+
+      <div id="voiceStatusBar" class="voice-badge hidden">
+        <span id="voiceStatusText">🎙️ جاري الاستماع... تحدث الآن</span>
+        <button type="button" id="stopVoiceBtn" class="icon-close" title="إيقاف">⏹️</button>
+      </div>
+
+      <!-- لوحة الملفات المرفوعة -->
+      <div id="filesPanel" class="files-panel hidden">
+        <div class="files-panel-header">
+          <span id="filesSummaryText" class="files-summary"></span>
+          <button type="button" id="clearAllFilesBtn" class="btn-link-danger">مسح الكل ✕</button>
+        </div>
+        <div id="filesChipsList" class="files-chips"></div>
+      </div>
+
+      <textarea
+        id="codeInput"
+        rows="8"
+        spellcheck="false"
+        placeholder="ارفع أي عدد تشاء من ملفات مشروعك من الأعلى (يستقبلها DeepSeek ويوزعها على المجلس)، أو الصق الكود/السؤال هنا..."
+      ></textarea>
+
+      <div class="action-footer">
+        <span id="charCounter" class="counter">0 حرف</span>
+        <button id="analyzeBtn" class="btn-primary btn-large" type="button">
+          🚀 انعقاد المجلس للفحص
+        </button>
+      </div>
+    </section>
+
+    <!-- مؤشر التحميل -->
+    <section id="loadingSection" class="card loading-card hidden">
+      <div class="spinner"></div>
+      <h3 id="loadingTitle">جاري إرسال الملفات إلى الموزّع الذكي (DeepSeek)...</h3>
+      <p class="hint">0. استقبال وتوزيع المهام &larr; 1. الفحص المتوازي &larr; 2. حكم القاضي &larr; 3. التدقيق النهائي</p>
+    </section>
+
+    <!-- شريط الأخطاء -->
+    <div id="errorBanner" class="error-banner hidden" role="alert"></div>
+
+    <!-- قسم النتائج -->
+    <section id="resultsSection" class="hidden">
+      <!-- شارة الموزّع الذكي (المرحلة 0) -->
+      <div id="orchestratorCard" class="card orchestrator-card hidden">
+        <div class="orch-header">
+          <h2 class="section-title">🧠 خريطة التوزيع والاستقبال الذكي</h2>
+          <span id="orchestratorBadge" class="orch-pill"></span>
+        </div>
+        <p id="orchestratorSummary" class="orch-desc"></p>
+      </div>
+
+      <!-- شارات حالة الأعضاء -->
+      <div class="card">
+        <h2 class="section-title">حالة أعضاء المجلس والمفاتيح الاحتياطية</h2>
+        <div id="modelsStatusGrid" class="status-grid"></div>
+      </div>
+
+      <!-- حكم قاضي المجلس + التدقيق النهائي -->
+      <div class="card verdict-card">
+        <div class="verdict-header">
+          <h2 class="section-title">⚖️ التقرير الموحد وقرار قاضي المجلس</h2>
+          <div class="verdict-controls">
+            <button id="speakVerdictBtn" class="btn-tonal" type="button" title="قراءة التقرير صوتياً">
+              🔊 استماع
+            </button>
+            <span id="judgeBadge" class="judge-pill"></span>
+          </div>
+        </div>
+
+        <!-- شارة جولة التدقيق الثانية -->
+        <div id="auditorBox" class="auditor-banner hidden">
+          <div class="auditor-header">
+            <strong id="auditorTitle">🛡️ جولة التدقيق النهائية:</strong>
+            <span id="auditorStatusTag" class="auditor-status"></span>
+          </div>
+          <p id="auditorSummaryText" class="auditor-note"></p>
+        </div>
+
+        <!-- 1. أخطاء مؤكدة -->
+        <div class="verdict-block block-critical">
+          <h3>🔴 أخطاء مؤكدة (إجماع أو دليل قاطع)</h3>
+          <div id="confirmedErrorsList" class="markdown-body"></div>
+        </div>
+
+        <!-- 2. ملاحظات إضافية -->
+        <div class="verdict-block block-warning">
+          <h3>🟡 ملاحظات إضافية للتحقق</h3>
+          <div id="additionalNotesList" class="markdown-body"></div>
+        </div>
+
+        <!-- 3. الكود المصحح النهائي -->
+        <div id="cleanCodeContainer" class="verdict-block block-success">
+          <div class="code-header">
+            <h3>✅ الكود النظيف المصحح والمعتمد نهائياً</h3>
+            <div class="code-actions">
+              <button id="downloadCodeBtn" class="btn-tonal" type="button">💾 تنزيل</button>
+              <button id="copyCodeBtn" class="btn-tonal" type="button">📋 نسخ</button>
+            </div>
+          </div>
+          <pre dir="ltr"><code id="finalCleanCode"></code></pre>
+        </div>
+      </div>
+
+      <!-- مداولات كل نموذج منفرداً -->
+      <div class="card">
+        <h2 class="section-title">📑 تقارير الأعضاء الفردية (للمراجعة)</h2>
+        <div id="individualReportsList" class="accordion-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
