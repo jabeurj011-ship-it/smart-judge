@@ -5,49 +5,107 @@
   const DEFAULT_WEBHOOK_URL = 'https://tlgfwkbsgaiyylhhmywv.supabase.co/functions/v1/social-webhook';
 
   function getEndpoints() {
-    const cfg = window.SMART_JUDGE_CONFIG || {};
+    const cfg = window.SMART_JUDGE_CONFIG || window.APP_CONFIG || {};
+    const savedProxy = localStorage.getItem('smart_judge_proxy_url') || localStorage.getItem('council_proxy_url') || '';
+    const anonKey =
+      cfg.supabaseAnonKey ||
+      cfg.SUPABASE_ANON_KEY ||
+      cfg.anonKey ||
+      window.SUPABASE_ANON_KEY ||
+      '';
+
     return {
-      proxyUrl: cfg.councilProxyUrl || DEFAULT_PROXY_URL,
-      webhookUrl: cfg.socialWebhookUrl || DEFAULT_WEBHOOK_URL
+      proxyUrl: cfg.councilProxyUrl || cfg.PROXY_URL || savedProxy || DEFAULT_PROXY_URL,
+      webhookUrl: cfg.socialWebhookUrl || cfg.WEBHOOK_URL || DEFAULT_WEBHOOK_URL,
+      anonKey
     };
   }
 
-  async function runCouncilQuery({ prompt, providers, fileContext }) {
-    const { proxyUrl } = getEndpoints();
+  function buildHeaders(anonKey) {
+    const headers = { 'Content-Type': 'application/json' };
+    if (anonKey) {
+      headers.apikey = anonKey;
+      headers.Authorization = `Bearer ${anonKey}`;
+    }
+    return headers;
+  }
+
+  async function runCouncilQuery({ prompt, providers, fileContext, files, mode }) {
+    const { proxyUrl, anonKey } = getEndpoints();
+    const looksLikeCode =
+      (files && files.length > 0) ||
+      /[{};=<>]/.test(prompt || '') ||
+      /\b(function|const|let|var|import|class|html|css|sql)\b/i.test(prompt || '');
+
+    const payload = {
+      mode: mode || (looksLikeCode ? 'code' : 'question'),
+      content: prompt || '',
+      files: Array.isArray(files) ? files : [],
+      target: 'all',
+      providers: Array.isArray(providers) ? providers : []
+    };
+
     try {
       const res = await fetch(proxyUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, providers, fileContext })
+        headers: buildHeaders(anonKey),
+        body: JSON.stringify(payload)
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         return {
           ok: false,
-          error: data.error || `HTTP ${res.status}`,
-          responses: Array.isArray(data.responses) ? data.responses : []
+          error: data.error || data.message || `HTTP ${res.status}`,
+          responses: [],
+          crossExam: null
         };
       }
+
+      const members = Array.isArray(data.members) ? data.members : [];
+      const responses = members.map((m) => ({
+        provider: m.name || 'نموذج',
+        ok: Boolean(m.participated),
+        text: m.report || '',
+        error: m.reason || '',
+        durationMs: m.durationMs || 0
+      }));
+
+      const verdict = data.verdict || {};
+      const parts = [];
+      if (data.judgeName) parts.push(`القاضي: ${data.judgeName}`);
+      if (Array.isArray(verdict.confirmed_errors) && verdict.confirmed_errors.length) {
+        parts.push('الحقائق / الأخطاء المؤكدة:\n• ' + verdict.confirmed_errors.join('\n• '));
+      }
+      if (Array.isArray(verdict.additional_notes) && verdict.additional_notes.length) {
+        parts.push('ملاحظات إضافية:\n• ' + verdict.additional_notes.join('\n• '));
+      }
+      if (verdict.clean_code) {
+        parts.push('النسخة المصححة:\n' + verdict.clean_code);
+      }
+
       return {
         ok: true,
-        unified: data.unified || '',
-        responses: Array.isArray(data.responses) ? data.responses : []
+        unified: parts.join('\n\n') || data.unified || '',
+        responses,
+        crossExam: data.crossExam || null,
+        raw: data
       };
     } catch (err) {
       return {
         ok: false,
-        error: err && err.message ? err.message : 'تعذر الاتصال بخادم council-proxy',
-        responses: []
+        error: `تعذر الاتصال بـ (${proxyUrl}): ${err && err.message ? err.message : 'Failed to fetch'}`,
+        responses: [],
+        crossExam: null
       };
     }
   }
 
   async function testSocialWebhook({ sender, message }) {
-    const { webhookUrl } = getEndpoints();
+    const { webhookUrl, anonKey } = getEndpoints();
     try {
       const res = await fetch(webhookUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildHeaders(anonKey),
         body: JSON.stringify({ sender, message })
       });
       const data = await res.json().catch(() => ({}));
