@@ -1,104 +1,105 @@
-(function () {
-  window.localSmartPreScan = function (files) {
-    const budgetPerFile = Math.max(1200, Math.floor(5800 / Math.max(1, files.length)));
-    return files.map((f) => {
-      const raw = String(f.content || "");
-      const lines = raw.split("\n");
-      const localFindings = [];
-      let braceBalance = 0;
+// Smart Judge — smart-analyzer.js (تحليل محلي ذكي وتجميع موحد للنتائج)
+(() => {
+  'use strict';
 
-      lines.forEach((line, idx) => {
-        const lineNo = idx + 1;
-        for (const ch of line) {
-          if (ch === "{") braceBalance++;
-          if (ch === "}") braceBalance--;
-        }
-        if (/\.innerHTML\s*=/.test(line) && !/DOMPurify|sanitize/i.test(line)) {
-          localFindings.push(`سطر ${lineNo}: استخدام innerHTML بدون تعقيم (احتمال XSS)`);
-        }
-        if (/\.src\s*=/.test(line) && /(Inp|Input|link)/i.test(line)) {
-          localFindings.push(`سطر ${lineNo}: إسناد .src إلى عنصر إدخال أو رابط غير مفحوص`);
-        }
-        if (/supabase\.from\(/.test(line)) {
-          localFindings.push(`سطر ${lineNo}: استعلام قاعدة بيانات (${line.trim().slice(0, 75)})`);
-        }
-      });
+  const FREE_PROVIDERS = [
+    { id: 'gemini', name: 'Gemini', defaultModel: 'gemini-2.5-flash', free: true },
+    { id: 'groq', name: 'Groq (GPT-OSS)', defaultModel: 'openai/gpt-oss-120b', free: true },
+    { id: 'openrouter', name: 'OpenRouter', defaultModel: 'openrouter/free', free: true },
+    { id: 'cerebras', name: 'Cerebras', defaultModel: 'llama-3.3-70b', free: true },
+    { id: 'cohere', name: 'Cohere', defaultModel: 'command-r-plus', free: true },
+    { id: 'cloudflare', name: 'Cloudflare AI', defaultModel: '@cf/meta/llama-3.1-8b-instruct', free: true },
+    { id: 'deepseek', name: 'DeepSeek', defaultModel: 'deepseek-chat', free: true },
+    { id: 'mistral', name: 'Mistral', defaultModel: 'mistral-small-latest', free: true },
+    { id: 'chatgpt', name: 'ChatGPT', defaultModel: 'gpt-4o-mini', free: false },
+    { id: 'claude', name: 'Claude', defaultModel: 'claude-3-5-haiku-latest', free: false },
+    { id: 'meta', name: 'Meta AI', defaultModel: 'llama-3.3-70b', free: true }
+  ];
 
-      if (braceBalance !== 0) {
-        localFindings.unshift(`تنبيه صياغي: عدم تطابق الأقواس المعقوفة {} (الفرق: ${braceBalance})`);
-      }
+  function analyzeFileContent(fileName, content) {
+    const text = String(content || '');
+    const lines = text.split(/\r?\n/);
+    const ext = String(fileName || '').split('.').pop().toLowerCase();
+    const isEdgeFunction = /(^|\/)index\.ts$/i.test(fileName || '') || /Deno\.serve\s*\(/i.test(text);
+    const findings = [];
 
-      const compactCode = raw
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/<!--[\s\S]*?-->/g, "")
-        .replace(/^\s*\/\/.*$/gm, "")
-        .replace(/\n\s*\n+/g, "\n")
-        .trim()
-        .slice(0, budgetPerFile);
-
-      const header = localFindings.length
-        ? `[مؤشرات الفحص المحلي السريع]\n- ${localFindings.slice(0, 8).join("\n- ")}\n\n[الكود المضغوط]\n`
-        : `[الكود المضغوط]\n`;
-
-      return {
-        name: f.name,
-        content: (header + compactCode).slice(0, budgetPerFile + 450),
-      };
-    });
-  };
-
-  window.runLightningCouncil = async function ({ endpoint, headers, mode, content, files, onPartial, onFinal }) {
-    const preScannedFiles = Array.isArray(files) && files.length > 0 ? window.localSmartPreScan(files) : [];
-
-    const fastPromise = fetch(endpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ mode, content, files: preScannedFiles, target: "fast" }),
-    }).then((r) => r.json());
-
-    const deepPromise = fetch(endpoint, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ mode, content, files: preScannedFiles, target: "deep" }),
-    })
-      .then((r) => r.json())
-      .catch(() => null);
-
-    const fastData = await fastPromise;
-    if (fastData && !fastData.error && typeof onPartial === "function") {
-      onPartial(fastData);
+    if (!text.trim()) {
+      findings.push('الملف فارغ ولا يحتوي على نص قابل للقراءة.');
     }
 
-    const deepData = await deepPromise;
-    if (!deepData || deepData.error) {
-      if (typeof onFinal === "function") onFinal(fastData);
-      return fastData;
+    if (!isEdgeFunction && /innerHTML\s*=/.test(text)) {
+      findings.push('تنبيه أمني: استخدام innerHTML مباشرة قد يعرّض الواجهة لـ XSS إذا لم يُعقّم النص.');
     }
 
-    const merged = {
-      orchestrator: {
-        name: "Local AST + Lightning Council",
-        summary: `اكتمل الفحص المزدوج الفوري (${(fastData.members || []).filter((m) => m.participated).length + (deepData.members || []).filter((m) => m.participated).length} أعضاء نشطين).`,
-      },
-      members: [...(fastData.members || []), ...(deepData.members || [])],
-      judgeName: fastData.judgeName || deepData.judgeName,
-      finalAudit: {
-        auditorName: deepData.judgeName || fastData.judgeName,
-        adjusted: Boolean(fastData?.verdict?.clean_code || deepData?.verdict?.clean_code),
-        note: "تم دمج التحليل الفوري مع التدقيق العميق بنجاح.",
-      },
-      verdict: {
-        confirmed_errors: Array.from(
-          new Set([...(fastData?.verdict?.confirmed_errors || []), ...(deepData?.verdict?.confirmed_errors || [])])
-        ),
-        additional_notes: Array.from(
-          new Set([...(fastData?.verdict?.additional_notes || []), ...(deepData?.verdict?.additional_notes || [])])
-        ),
-        clean_code: fastData?.verdict?.clean_code || deepData?.verdict?.clean_code || "",
-      },
+    if (/\.src\s*=/.test(text) && !/https?:\/\//i.test(text)) {
+      findings.push('ملاحظة: تحقق من مصدر إسناد خاصية .src قبل تمرير قيم خارجية.');
+    }
+
+    if (/supabase\.from\s*\(/.test(text)) {
+      findings.push('ملاحظة قاعدة بيانات: تم رصد استعلام supabase.from؛ تأكد من سياسات RLS وصلاحيات الحقول.');
+    }
+
+    if (/(api_key|secret_key|password|token)\s*=\s*['"][^'"]{8,}['"]/i.test(text)) {
+      findings.push('تحذير أمني: تم رصد قيمة تبدو كمفتاح أو سر نصي داخل الملف.');
+    }
+
+    if ((ext === 'js' || ext === 'ts') && /\beval\s*\(/.test(text)) {
+      findings.push('ملاحظة برمجية: استخدام eval قد يسبب ثغرات أمنية ومشاكل أداء.');
+    }
+
+    const openBrace = (text.match(/\{/g) || []).length;
+    const closeBrace = (text.match(/\}/g) || []).length;
+    if (openBrace !== closeBrace) {
+      findings.push(`تنبيه بنية: عدم توازن الأقواس المعقوفة ({ = ${openBrace} ، } = ${closeBrace}).`);
+    }
+
+    return {
+      fileName: fileName || 'attached.txt',
+      extension: ext,
+      isEdgeFunction,
+      lineCount: lines.length,
+      charCount: text.length,
+      findings
     };
+  }
 
-    if (typeof onFinal === "function") onFinal(merged);
-    return merged;
+  function buildCombinedPrompt(userPrompt, fileAnalysis, rawFileText) {
+    const parts = [];
+    if (userPrompt && userPrompt.trim()) {
+      parts.push(`المطلوب:\n${userPrompt.trim()}`);
+    }
+    if (fileAnalysis) {
+      parts.push(
+        `معلومات الملف المرفق: ${fileAnalysis.fileName} (${fileAnalysis.lineCount} سطر، ${fileAnalysis.charCount} حرف)`
+      );
+      if (fileAnalysis.findings.length) {
+        parts.push(`ملاحظات الفحص المحلي:\n- ${fileAnalysis.findings.join('\n- ')}`);
+      }
+      if (rawFileText) {
+        parts.push(`محتوى الملف:\n\`\`\`\n${rawFileText.slice(0, 12000)}\n\`\`\``);
+      }
+    }
+    return parts.join('\n\n');
+  }
+
+  function synthesizeJudgeResponses(responses) {
+    const valid = (responses || []).filter((r) => r && r.ok && String(r.text || '').trim());
+    if (!valid.length) {
+      return 'لم يتم استلام رد ناجح من النماذج المحددة. تحقق من مفاتيح Secrets في Supabase أو أعد المحاولة.';
+    }
+    if (valid.length === 1) {
+      return `[${valid[0].provider}]\n${valid[0].text.trim()}`;
+    }
+    const sections = valid.map(
+      (item, idx) => `--- ${idx + 1}) ${item.provider} ---\n${item.text.trim()}`
+    );
+    return `الخلاصة الموحّدة (${valid.length} نماذج):\n\n${sections.join('\n\n')}`;
+  }
+
+  window.SmartAnalyzer = {
+    FREE_PROVIDERS,
+    analyzeFileContent,
+    buildCombinedPrompt,
+    synthesizeJudgeResponses
   };
 })();

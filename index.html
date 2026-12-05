@@ -3,694 +3,87 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Judge | مجلس الكود</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800;900&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet" />
-  <style>
-    body {
-      font-family: 'Tajawal', sans-serif;
-      background-color: #f1f5f9;
-      color: #0f172a;
-    }
-    .code-font {
-      font-family: 'Fira Code', monospace;
-      direction: ltr;
-      text-align: left;
-    }
-    .pulse-fast {
-      animation: pulseGlow 1.4s infinite ease-in-out;
-    }
-    @keyframes pulseGlow {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.55; }
-    }
-  </style>
+  <title>Smart Judge — الفحص المتوازي والرد الذكي</title>
+  <link rel="stylesheet" href="./style.css" />
 </head>
-<body class="min-h-screen pb-10">
-
-  <!-- Top App Bar -->
-  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
-    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-      <!-- Server Settings Trigger -->
-      <button
-        id="openServerModalBtn"
-        onclick="openServerModal()"
-        class="flex flex-col items-center justify-center bg-slate-100 hover:bg-slate-200 active:scale-95 text-slate-700 px-3.5 py-2 rounded-2xl border border-slate-200 transition-all cursor-pointer shrink-0"
-      >
-        <span class="text-base leading-none">⚙️</span>
-        <span class="text-xs font-extrabold text-blue-700 mt-1">الخادم</span>
-      </button>
-
-      <!-- Title & Subtitle -->
-      <div class="text-center flex-1">
-        <h1 class="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">مجلس الكود</h1>
-        <p class="text-xs sm:text-sm text-slate-500 font-medium leading-snug mt-0.5">
-          توزيع ذكي عبر Local AST + مجلس فحص وتدقيق مزدوج
-        </p>
+<body>
+  <header class="sj-header">
+    <div class="sj-container sj-header-row">
+      <div>
+        <h1>Smart Judge</h1>
+        <p class="sj-sub">فحص متوازي عبر نماذج متعددة + توحيد وإصلاح + وكيل الرسائل</p>
       </div>
-
-      <!-- Scales Badge -->
-      <div class="w-12 h-12 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-2xl shrink-0 shadow-inner">
-        ⚖️
+      <div class="sj-actions">
+        <button id="syncBtn" type="button" class="sj-btn sj-btn-ghost">مزامنة سحابية</button>
+        <button id="clearBtn" type="button" class="sj-btn sj-btn-ghost">محادثة جديدة</button>
       </div>
     </div>
   </header>
 
-  <!-- Main Workspace -->
-  <main class="max-w-3xl mx-auto px-3 sm:px-4 mt-4 space-y-4">
-
-    <!-- Mode Toggle Tabs -->
-    <div class="bg-white p-1.5 rounded-2xl shadow-sm border border-slate-200 grid grid-cols-2 gap-1.5">
-      <button
-        id="modeCodeBtn"
-        onclick="setMode('code')"
-        class="py-2.5 px-3 rounded-xl font-extrabold text-sm bg-blue-600 text-white shadow-sm transition-all cursor-pointer"
-      >
-        💻 تدقيق الكود
-      </button>
-      <button
-        id="modeQuestionBtn"
-        onclick="setMode('question')"
-        class="py-2.5 px-3 rounded-xl font-extrabold text-sm bg-transparent text-slate-600 hover:bg-slate-100 transition-all cursor-pointer"
-      >
-        🧠 سؤال معرفي
-      </button>
-    </div>
-
-    <!-- Input & Upload Card -->
-    <section class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-3.5">
-      
-      <!-- Action Row: Multi-File Upload + Voice Input -->
-      <div class="grid grid-cols-2 gap-2.5">
-        <label
-          for="fileInput"
-          class="flex items-center justify-center gap-2 bg-slate-50 hover:bg-slate-100 active:scale-98 text-slate-800 font-extrabold text-xs sm:text-sm py-3 px-3 rounded-2xl border border-slate-300 cursor-pointer transition-all text-center"
-        >
-          <span>رفع ملفات (مفتوح)</span>
-          <span class="text-base">📁</span>
-        </label>
-        <input id="fileInput" type="file" multiple class="hidden" onchange="handleFilesSelected(event)" />
-
-        <button
-          id="voiceBtn"
-          onclick="toggleVoiceInput()"
-          class="flex items-center justify-center gap-2 bg-slate-50 hover:bg-slate-100 active:scale-98 text-slate-800 font-extrabold text-xs sm:text-sm py-3 px-3 rounded-2xl border border-slate-300 cursor-pointer transition-all"
-        >
-          <span id="voiceBtnLabel">تحدث</span>
-          <span class="text-base">🎤</span>
-        </button>
+  <main class="sj-container sj-main">
+    <section class="sj-card">
+      <div class="sj-section-head">
+        <h2>المزودون والنماذج المتاحة</h2>
+        <span id="activeProvidersCount" class="sj-badge">0 مزود نشط</span>
       </div>
-
-      <!-- Uploaded Files Chips Container -->
-      <div id="filesBox" class="hidden bg-slate-100/90 rounded-2xl p-3.5 border border-slate-200">
-        <div class="flex items-center justify-between gap-2 mb-2.5">
-          <button
-            onclick="clearAllFiles()"
-            class="text-rose-600 hover:text-rose-700 font-extrabold text-xs px-2.5 py-1 rounded-lg hover:bg-rose-50 transition-all cursor-pointer shrink-0"
-          >
-            مسح الكل ✕
-          </button>
-          <span id="filesSummaryLabel" class="text-xs sm:text-sm font-extrabold text-slate-800 text-left">
-            📁 الملفات الجاهزة للإرسال:
-          </span>
-        </div>
-        <div id="fileChipsList" class="flex flex-wrap gap-2 justify-end"></div>
-      </div>
-
-      <!-- User Prompt / Code Textarea -->
-      <div>
-        <textarea
-          id="promptInput"
-          rows="5"
-          oninput="updateCharCounter()"
-          placeholder="اكتب وصف المشكلة، أو الصق الكود هنا، أو ارفع ملفات المشروع للفحص الفوري..."
-          class="w-full rounded-2xl border-2 border-slate-300 focus:border-blue-600 focus:outline-none p-3.5 text-sm sm:text-base font-medium text-slate-900 bg-white leading-relaxed resize-y"
-        ></textarea>
-        <div class="flex items-center justify-between mt-1.5 px-1 text-xs font-bold text-slate-500">
-          <span id="fastModeHint" class="text-emerald-700">⚡ الفرز المحلي الفوري مفعّل</span>
-          <span id="charCounterText">0 ملف + نص (0 حرف إجمالي)</span>
-        </div>
-      </div>
-
-      <!-- Submit Button -->
-      <button
-        id="submitCouncilBtn"
-        onclick="startCouncilSession()"
-        class="w-full bg-blue-600 hover:bg-blue-700 active:scale-99 disabled:opacity-60 text-white font-black text-base sm:text-lg py-3.5 px-6 rounded-2xl shadow-md shadow-blue-600/20 flex items-center justify-center gap-2.5 transition-all cursor-pointer"
-      >
-        <span id="submitBtnText">انعقاد المجلس للفحص</span>
-        <span id="submitBtnIcon" class="text-xl">🚀</span>
-      </button>
-
-      <!-- Alert / Error Banner -->
-      <div id="errorBanner" class="hidden bg-rose-50 border border-rose-300 text-rose-800 rounded-2xl p-3.5 text-sm font-bold text-center"></div>
+      <div id="providersBar" class="sj-providers-grid"></div>
     </section>
 
-    <!-- Live Progress Status Banner -->
-    <div id="progressBanner" class="hidden bg-indigo-900 text-white rounded-2xl p-4 shadow-md flex items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <span class="w-3 h-3 rounded-full bg-emerald-400 pulse-fast shrink-0"></span>
-        <div>
-          <p id="progressTitle" class="text-sm font-extrabold">جاري الفحص المحلي واستدعاء موجة البرق...</p>
-          <p id="progressSub" class="text-xs text-indigo-200 mt-0.5">ستظهر النتائج الأولى خلال 3 ثوانٍ</p>
-        </div>
+    <section class="sj-card">
+      <div class="sj-section-head">
+        <h2>السؤال أو الكود أو الملف</h2>
+        <label class="sj-file-label">
+          <span>رفع ملف</span>
+          <input id="fileInput" type="file" hidden />
+        </label>
       </div>
-      <span id="elapsedTimer" class="font-mono text-xs bg-white/15 px-2.5 py-1 rounded-lg font-bold">0.0s</span>
-    </div>
+      <div id="attachedFileBox" class="sj-file-chip hidden"></div>
+      <textarea id="promptInput" rows="5" placeholder="اكتب سؤالك أو الصق الكود هنا..."></textarea>
+      <div class="sj-toolbar">
+        <button id="voiceBtn" type="button" class="sj-btn sj-btn-ghost">تحدث صوتيا</button>
+        <button id="runJudgeBtn" type="button" class="sj-btn sj-btn-primary">إطلاق التحكيم الموحد</button>
+      </div>
+      <p id="statusText" class="sj-status">جاهز للفحص.</p>
+    </section>
 
-    <!-- Results Container -->
-    <div id="resultsSection" class="hidden space-y-4">
+    <section id="unifiedResultCard" class="sj-card hidden">
+      <div class="sj-section-head">
+        <h2>النتيجة الموحدة والنسخة المصححة</h2>
+        <button id="copyUnifiedBtn" type="button" class="sj-btn sj-btn-ghost">نسخ</button>
+      </div>
+      <div id="unifiedOutput" class="sj-code-box"></div>
+    </section>
 
-      <!-- Orchestrator Summary Card -->
-      <section class="bg-purple-50 border border-purple-200 rounded-3xl p-4 sm:p-5 shadow-sm">
-        <div class="flex items-center justify-between gap-2 mb-1.5">
-          <span class="text-xs font-extrabold bg-purple-600 text-white px-2.5 py-0.5 rounded-full">الموزّع الذكي</span>
-          <h2 id="orchestratorName" class="text-sm sm:text-base font-black text-purple-950">Local AST + Lightning Council</h2>
-        </div>
-        <p id="orchestratorSummary" class="text-xs sm:text-sm text-purple-900 font-medium leading-relaxed"></p>
-      </section>
+    <section class="sj-card">
+      <div class="sj-section-head">
+        <h2>ردود النماذج الفردية</h2>
+      </div>
+      <div id="modelsOutputList" class="sj-models-list"></div>
+    </section>
 
-      <!-- Council Members Grid -->
-      <section class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200">
-        <h2 class="text-base sm:text-lg font-black text-slate-900 mb-3 flex items-center justify-between">
-          <span>حالة أعضاء المجلس والمفاتيح الاحتياطية</span>
-          <span id="activeMembersBadge" class="text-xs font-extrabold bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full">0 نشط</span>
-        </h2>
-        <div id="membersList" class="space-y-2.5"></div>
-      </section>
+    <section class="sj-card">
+      <div class="sj-section-head">
+        <h2>اختبار وكيل البريد والرسائل (social-webhook)</h2>
+      </div>
+      <div class="sj-webhook-form">
+        <input id="webhookSender" type="text" placeholder="المرسل أو البريد (مثال: test@example.com)" />
+        <input id="webhookMessage" type="text" placeholder="نص الرسالة الواردة لاختبار الرد التلقائي..." />
+        <button id="testWebhookBtn" type="button" class="sj-btn sj-btn-primary">اختبار الوكيل</button>
+      </div>
+      <div id="webhookOutput" class="sj-code-box sj-small-box">بانتظار الاختبار...</div>
+    </section>
 
-      <!-- Unified Verdict & Judge Card -->
-      <section class="bg-white rounded-3xl p-4 sm:p-5 shadow-sm border border-slate-200 space-y-4">
-        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-          <div class="flex items-center gap-2">
-            <span class="text-xl">⚖️</span>
-            <h2 class="text-base sm:text-lg font-black text-slate-900">التقرير الموحد وقرار قاضي المجلس</h2>
-          </div>
-          <div class="flex items-center gap-2">
-            <span id="judgeBadge" class="text-xs font-extrabold bg-blue-100 text-blue-800 px-3 py-1.5 rounded-xl">
-              القاضي: —
-            </span>
-            <button
-              id="ttsBtn"
-              onclick="toggleSpeakVerdict()"
-              class="inline-flex items-center gap-1.5 bg-sky-100 hover:bg-sky-200 active:scale-95 text-sky-900 font-extrabold text-xs px-3 py-1.5 rounded-xl transition-all cursor-pointer"
-            >
-              <span id="ttsBtnLabel">استماع</span>
-              <span>🔊</span>
-            </button>
-          </div>
-        </div>
-
-        <!-- Audit Note -->
-        <div id="auditNoteBox" class="bg-slate-50 border border-slate-200 rounded-2xl p-3 text-xs sm:text-sm font-bold text-slate-700"></div>
-
-        <!-- Confirmed Errors -->
-        <div id="errorsSection" class="space-y-2">
-          <h3 class="text-sm font-black text-rose-700 flex items-center gap-1.5">
-            <span>🚨 الأخطاء المؤكدة والحقائق المستخرجة:</span>
-          </h3>
-          <ul id="confirmedErrorsList" class="space-y-2 text-xs sm:text-sm text-slate-800"></ul>
-        </div>
-
-        <!-- Additional Notes -->
-        <div id="notesSection" class="space-y-2">
-          <h3 class="text-sm font-black text-amber-700 flex items-center gap-1.5">
-            <span>💡 ملاحظات التحسين والأمان:</span>
-          </h3>
-          <ul id="additionalNotesList" class="space-y-2 text-xs sm:text-sm text-slate-800"></ul>
-        </div>
-
-        <!-- Clean Code Block -->
-        <div id="cleanCodeSection" class="hidden space-y-2 pt-2 border-t border-slate-100">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-black text-emerald-700">🛠️ الكود المصحح المقترح:</h3>
-            <div class="flex items-center gap-2">
-              <button
-                onclick="copyCleanCode()"
-                class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-3 py-1.5 rounded-xl transition-all cursor-pointer"
-              >
-                نسخ الكود 📋
-              </button>
-              <button
-                onclick="downloadCleanCode()"
-                class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold px-3 py-1.5 rounded-xl transition-all cursor-pointer"
-              >
-                تحميل 📥
-              </button>
-            </div>
-          </div>
-          <pre class="bg-slate-950 text-emerald-300 p-4 rounded-2xl text-xs overflow-x-auto code-font leading-relaxed"><code id="cleanCodeDisplay"></code></pre>
-        </div>
-      </section>
-    </div>
+    <section class="sj-card">
+      <div class="sj-section-head">
+        <h2>المحادثات المحفوظة</h2>
+      </div>
+      <div id="historyList" class="sj-history-list"></div>
+    </section>
   </main>
 
-  <!-- Server Configuration Modal -->
-  <div id="serverModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-white w-full max-w-md rounded-3xl p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
-      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h2 class="text-lg font-black text-slate-900">⚙️ إعدادات خادم Supabase</h2>
-        <button onclick="closeServerModal()" class="text-slate-400 hover:text-slate-700 font-black text-lg px-2 cursor-pointer">✕</button>
-      </div>
-
-      <div class="space-y-3">
-        <div>
-          <label class="block text-xs font-extrabold text-slate-700 mb-1">رابط دالة council-proxy (Edge Function URL):</label>
-          <input
-            id="serverUrlInput"
-            type="url"
-            dir="ltr"
-            placeholder="https://xxxx.supabase.co/functions/v1/council-proxy"
-            class="w-full rounded-xl border border-slate-300 p-2.5 text-xs font-mono focus:border-blue-600 focus:outline-none"
-          />
-        </div>
-
-        <div>
-          <label class="block text-xs font-extrabold text-slate-700 mb-1">مفتاح Supabase Anon Key (اختياري):</label>
-          <input
-            id="serverKeyInput"
-            type="password"
-            dir="ltr"
-            placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-            class="w-full rounded-xl border border-slate-300 p-2.5 text-xs font-mono focus:border-blue-600 focus:outline-none"
-          />
-        </div>
-      </div>
-
-      <div class="flex items-center gap-2.5 pt-2">
-        <button
-          onclick="saveServerSettings()"
-          class="flex-1 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm py-3 rounded-2xl cursor-pointer"
-        >
-          حفظ الإعدادات ✓
-        </button>
-        <button
-          onclick="closeServerModal()"
-          class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-sm py-3 px-4 rounded-2xl cursor-pointer"
-        >
-          إلغاء
-        </button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Hidden Copy Buffer -->
-  <textarea id="globalCopyArea" class="sr-only" aria-hidden="true"></textarea>
-
-  <!-- Load Local Pre-Scan & Lightning Engine -->
-  <script src="smart-analyzer.js"></script>
-
-  <script>
-    const STORAGE_URL_KEY = "smart_judge_edge_url";
-    const STORAGE_ANON_KEY = "smart_judge_anon_key";
-
-    let currentMode = "code";
-    let uploadedFiles = [];
-    let latestVerdictData = null;
-    let timerInterval = null;
-    let recognition = null;
-    let isListening = false;
-
-    window.addEventListener("DOMContentLoaded", () => {
-      const savedUrl = localStorage.getItem(STORAGE_URL_KEY) || "";
-      const savedKey = localStorage.getItem(STORAGE_ANON_KEY) || "";
-      document.getElementById("serverUrlInput").value = savedUrl;
-      document.getElementById("serverKeyInput").value = savedKey;
-      updateCharCounter();
-    });
-
-    function openServerModal() {
-      document.getElementById("serverModal").classList.remove("hidden");
-    }
-
-    function closeServerModal() {
-      document.getElementById("serverModal").classList.add("hidden");
-    }
-
-    function saveServerSettings() {
-      const url = document.getElementById("serverUrlInput").value.trim();
-      const key = document.getElementById("serverKeyInput").value.trim();
-      localStorage.setItem(STORAGE_URL_KEY, url);
-      localStorage.setItem(STORAGE_ANON_KEY, key);
-      closeServerModal();
-      showErrorBanner("");
-    }
-
-    function setMode(mode) {
-      currentMode = mode;
-      const codeBtn = document.getElementById("modeCodeBtn");
-      const qBtn = document.getElementById("modeQuestionBtn");
-      if (mode === "code") {
-        codeBtn.className = "py-2.5 px-3 rounded-xl font-extrabold text-sm bg-blue-600 text-white shadow-sm transition-all cursor-pointer";
-        qBtn.className = "py-2.5 px-3 rounded-xl font-extrabold text-sm bg-transparent text-slate-600 hover:bg-slate-100 transition-all cursor-pointer";
-      } else {
-        qBtn.className = "py-2.5 px-3 rounded-xl font-extrabold text-sm bg-blue-600 text-white shadow-sm transition-all cursor-pointer";
-        codeBtn.className = "py-2.5 px-3 rounded-xl font-extrabold text-sm bg-transparent text-slate-600 hover:bg-slate-100 transition-all cursor-pointer";
-      }
-    }
-
-    async function handleFilesSelected(event) {
-      const files = Array.from(event.target.files || []);
-      if (!files.length) return;
-
-      for (const file of files) {
-        try {
-          const text = await file.text();
-          const existingIdx = uploadedFiles.findIndex((f) => f.name === file.name);
-          if (existingIdx >= 0) {
-            uploadedFiles[existingIdx] = { name: file.name, content: text, size: file.size };
-          } else {
-            uploadedFiles.push({ name: file.name, content: text, size: file.size });
-          }
-        } catch (err) {
-          console.error("Error reading file:", file.name, err);
-        }
-      }
-      event.target.value = "";
-      renderFileChips();
-      updateCharCounter();
-    }
-
-    function removeFile(index) {
-      uploadedFiles.splice(index, 1);
-      renderFileChips();
-      updateCharCounter();
-    }
-
-    function clearAllFiles() {
-      uploadedFiles = [];
-      renderFileChips();
-      updateCharCounter();
-    }
-
-    function renderFileChips() {
-      const box = document.getElementById("filesBox");
-      const list = document.getElementById("fileChipsList");
-      const label = document.getElementById("filesSummaryLabel");
-
-      if (uploadedFiles.length === 0) {
-        box.classList.add("hidden");
-        list.innerHTML = "";
-        return;
-      }
-
-      box.classList.remove("hidden");
-      const totalBytes = uploadedFiles.reduce((acc, f) => acc + (f.size || f.content.length), 0);
-      const totalKB = (totalBytes / 1024).toFixed(1);
-      label.textContent = `📁 الملفات الجاهزة للإرسال (${uploadedFiles.length} ملف • ${totalKB} KB):`;
-
-      list.innerHTML = uploadedFiles
-        .map((f, idx) => {
-          const kb = ((f.size || f.content.length) / 1024).toFixed(1);
-          return `
-            <div class="inline-flex items-center gap-2 bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-extrabold text-slate-800 shadow-xs">
-              <button onclick="removeFile(${idx})" class="text-rose-600 hover:text-rose-800 font-black cursor-pointer">✕</button>
-              <span class="text-slate-400 font-mono">(${kb}K)</span>
-              <span dir="ltr" class="font-mono">${escapeHtml(f.name)}</span>
-            </div>
-          `;
-        })
-        .join("");
-    }
-
-    function updateCharCounter() {
-      const promptChars = document.getElementById("promptInput").value.length;
-      const filesChars = uploadedFiles.reduce((acc, f) => acc + f.content.length, 0);
-      const total = promptChars + filesChars;
-      document.getElementById("charCounterText").textContent =
-        `${uploadedFiles.length} ملف + نص (${total.toLocaleString("ar-EG")} حرف إجمالي)`;
-    }
-
-    function toggleVoiceInput() {
-      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SpeechRec) {
-        showErrorBanner("متصفحك لا يدعم الإدخال الصوتي المباشر.");
-        return;
-      }
-      if (isListening && recognition) {
-        recognition.stop();
-        return;
-      }
-      recognition = new SpeechRec();
-      recognition.lang = "ar-SA";
-      recognition.interimResults = false;
-
-      recognition.onstart = () => {
-        isListening = true;
-        document.getElementById("voiceBtnLabel").textContent = "جاري الاستماع...";
-      };
-      recognition.onresult = (e) => {
-        const transcript = e.results[0][0].transcript;
-        const area = document.getElementById("promptInput");
-        area.value = (area.value ? area.value + " " : "") + transcript;
-        updateCharCounter();
-      };
-      recognition.onend = () => {
-        isListening = false;
-        document.getElementById("voiceBtnLabel").textContent = "تحدث";
-      };
-      recognition.start();
-    }
-
-    function showErrorBanner(msg) {
-      const banner = document.getElementById("errorBanner");
-      if (!msg) {
-        banner.classList.add("hidden");
-        banner.textContent = "";
-        return;
-      }
-      banner.textContent = `${msg} ⚠️`;
-      banner.classList.remove("hidden");
-    }
-
-    function startTimer() {
-      const start = Date.now();
-      const timerEl = document.getElementById("elapsedTimer");
-      clearInterval(timerInterval);
-      timerInterval = setInterval(() => {
-        const sec = ((Date.now() - start) / 1000).toFixed(1);
-        timerEl.textContent = `${sec}s`;
-      }, 100);
-    }
-
-    function stopTimer() {
-      clearInterval(timerInterval);
-    }
-
-    async function startCouncilSession() {
-      const endpoint = (localStorage.getItem(STORAGE_URL_KEY) || "").trim();
-      const anonKey = (localStorage.getItem(STORAGE_ANON_KEY) || "").trim();
-      const content = document.getElementById("promptInput").value.trim();
-
-      if (!endpoint) {
-        openServerModal();
-        showErrorBanner("يرجى إدخال رابط دالة council-proxy في إعدادات الخادم أولاً");
-        return;
-      }
-
-      if (!content && uploadedFiles.length === 0) {
-        showErrorBanner("يرجى كتابة استفسار أو رفع ملف واحد على الأقل");
-        return;
-      }
-
-      showErrorBanner("");
-      const btn = document.getElementById("submitCouncilBtn");
-      btn.disabled = true;
-      document.getElementById("submitBtnText").textContent = "جاري الفحص الفوري...";
-      document.getElementById("progressBanner").classList.remove("hidden");
-      document.getElementById("progressTitle").textContent = "جاري الفرز المحلي واستدعاء موجة البرق...";
-      document.getElementById("progressSub").textContent = "تظهر النتائج الأولى خلال 3 ثوانٍ";
-      startTimer();
-
-      const headers = { "Content-Type": "application/json" };
-      if (anonKey) {
-        headers["Authorization"] = `Bearer ${anonKey}`;
-        headers["apikey"] = anonKey;
-      }
-
-      try {
-        const payloadFiles = uploadedFiles.map((f) => ({ name: f.name, content: f.content }));
-
-        if (typeof window.runLightningCouncil === "function") {
-          await window.runLightningCouncil({
-            endpoint,
-            headers,
-            mode: currentMode,
-            content,
-            files: payloadFiles,
-            onPartial: (partialData) => {
-              document.getElementById("progressTitle").textContent = "وصلت نتائج موجة البرق! جاري استكمال التدقيق العميق...";
-              document.getElementById("progressSub").textContent = "يتم دمج تقارير بقية الأعضاء في الخلفية";
-              renderCouncilResults(partialData, true);
-            },
-            onFinal: (finalData) => {
-              if (finalData && !finalData.error) {
-                renderCouncilResults(finalData, false);
-              } else if (finalData?.error) {
-                showErrorBanner(finalData.error);
-              }
-            },
-          });
-        } else {
-          const res = await fetch(endpoint, {
-            method: "POST",
-            headers,
-            body: JSON.stringify({ mode: currentMode, content, files: payloadFiles, target: "all" }),
-          });
-          const data = await res.json();
-          if (!res.ok || data.error) throw new Error(data.error || `HTTP ${res.status}`);
-          renderCouncilResults(data, false);
-        }
-      } catch (err) {
-        showErrorBanner(err.message || "Failed to fetch");
-      } finally {
-        stopTimer();
-        document.getElementById("progressBanner").classList.add("hidden");
-        btn.disabled = false;
-        document.getElementById("submitBtnText").textContent = "انعقاد المجلس للفحص";
-      }
-    }
-
-    function renderCouncilResults(data, isPartial) {
-      if (!data) return;
-      latestVerdictData = data;
-
-      const resultsSec = document.getElementById("resultsSection");
-      resultsSec.classList.remove("hidden");
-
-      document.getElementById("orchestratorName").textContent = data.orchestrator?.name || "Lightning Router";
-      document.getElementById("orchestratorSummary").textContent = data.orchestrator?.summary || "";
-
-      const members = Array.isArray(data.members) ? data.members : [];
-      const activeCount = members.filter((m) => m.participated).length;
-      document.getElementById("activeMembersBadge").textContent = isPartial
-        ? `${activeCount} نشط (جاري استكمال البقية...)`
-        : `${activeCount} / ${members.length} نشط`;
-
-      const membersList = document.getElementById("membersList");
-      membersList.innerHTML = members
-        .map((m, idx) => {
-          const keysLabel = m.totalKeys > 1 ? `${m.totalKeys} مفاتيح 🔑` : `مفتاح ${m.keyUsedIndex || 1} 🔑`;
-          if (m.participated) {
-            return `
-              <div class="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-3.5 transition-all">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="bg-blue-100 text-blue-800 text-xs font-extrabold px-2.5 py-1 rounded-xl">${keysLabel}</span>
-                  <div class="flex items-center gap-2">
-                    <span class="font-black text-sm text-slate-900">${escapeHtml(m.name)}</span>
-                    <span class="text-base">✅</span>
-                  </div>
-                </div>
-                <div class="flex items-center justify-between mt-2 text-xs font-bold text-emerald-800">
-                  <button onclick="toggleMemberReport(${idx})" class="underline hover:text-emerald-950 cursor-pointer">عرض التقرير ▾</button>
-                  <span>شارك (${m.durationMs}ms)</span>
-                </div>
-                <div id="memberReport_${idx}" class="hidden mt-2.5 pt-2.5 border-t border-emerald-200 text-xs text-slate-800 leading-relaxed whitespace-pre-line">
-                  ${escapeHtml(m.report || "")}
-                </div>
-              </div>
-            `;
-          } else {
-            return `
-              <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="bg-blue-100/70 text-blue-800 text-xs font-extrabold px-2.5 py-1 rounded-xl">${keysLabel}</span>
-                  <div class="flex items-center gap-2">
-                    <span class="font-black text-sm text-slate-700">${escapeHtml(m.name)}</span>
-                    <span class="text-base">⏸️</span>
-                  </div>
-                </div>
-                <p class="mt-2 text-xs font-medium text-slate-500 text-center leading-relaxed">
-                  ${escapeHtml(m.reason || "غير متاح")}
-                </p>
-              </div>
-            `;
-          }
-        })
-        .join("");
-
-      document.getElementById("judgeBadge").textContent = `القاضي: ${data.judgeName || "—"}`;
-      document.getElementById("auditNoteBox").textContent = data.finalAudit?.note || "تم التدقيق الموحد بنجاح.";
-
-      const errors = data.verdict?.confirmed_errors || [];
-      const errList = document.getElementById("confirmedErrorsList");
-      errList.innerHTML = errors.length
-        ? errors.map((e) => `<li class="bg-rose-50/70 border border-rose-200 rounded-xl p-2.5 font-medium">• ${escapeHtml(e)}</li>`).join("")
-        : `<li class="text-slate-500 font-medium">لا توجد أخطاء حرجة مؤكدة.</li>`;
-
-      const notes = data.verdict?.additional_notes || [];
-      const notesList = document.getElementById("additionalNotesList");
-      notesList.innerHTML = notes.length
-        ? notes.map((n) => `<li class="bg-amber-50/70 border border-amber-200 rounded-xl p-2.5 font-medium">• ${escapeHtml(n)}</li>`).join("")
-        : `<li class="text-slate-500 font-medium">لا توجد ملاحظات إضافية.</li>`;
-
-      const cleanCode = (data.verdict?.clean_code || "").trim();
-      const cleanSec = document.getElementById("cleanCodeSection");
-      if (cleanCode && currentMode === "code") {
-        cleanSec.classList.remove("hidden");
-        document.getElementById("cleanCodeDisplay").textContent = cleanCode;
-      } else {
-        cleanSec.classList.add("hidden");
-      }
-    }
-
-    function toggleMemberReport(idx) {
-      const el = document.getElementById(`memberReport_${idx}`);
-      if (el) el.classList.toggle("hidden");
-    }
-
-    function toggleSpeakVerdict() {
-      if (!("speechSynthesis" in window)) return;
-      if (window.speechSynthesis.speaking) {
-        window.speechSynthesis.cancel();
-        document.getElementById("ttsBtnLabel").textContent = "استماع";
-        return;
-      }
-      if (!latestVerdictData) return;
-      const errs = (latestVerdictData.verdict?.confirmed_errors || []).join(". ");
-      const notes = (latestVerdictData.verdict?.additional_notes || []).join(". ");
-      const textToRead = `قرار القاضي ${latestVerdictData.judgeName || ""}. ${errs}. ${notes}`;
-      const utter = new SpeechSynthesisUtterance(textToRead);
-      utter.lang = "ar-SA";
-      utter.onend = () => {
-        document.getElementById("ttsBtnLabel").textContent = "استماع";
-      };
-      document.getElementById("ttsBtnLabel").textContent = "إيقاف";
-      window.speechSynthesis.speak(utter);
-    }
-
-    function copyCleanCode() {
-      const code = latestVerdictData?.verdict?.clean_code || "";
-      if (!code) return;
-      const buf = document.getElementById("globalCopyArea");
-      buf.value = code;
-      buf.classList.remove("sr-only");
-      buf.select();
-      document.execCommand("copy");
-      buf.classList.add("sr-only");
-    }
-
-    function downloadCleanCode() {
-      const code = latestVerdictData?.verdict?.clean_code || "";
-      if (!code) return;
-      const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "fixed-code.txt";
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }
-
-    function escapeHtml(str) {
-      return String(str || "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-  </script>
+  <script src="./smart-analyzer.js"></script>
+  <script src="./archive-sync.js"></script>
+  <script src="./js/council-client.js"></script>
+  <script src="./js/app.js"></script>
 </body>
 </html>
