@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Judge v3.6 — عداد التفكير، محادثة حرة، ورفع الصور</title>
-  <link rel="stylesheet" href="./style.css?v=10" />
+  <title>Smart Judge v3.7 — أرشفة الحوارات والمشاريع والدفاتر</title>
+  <link rel="stylesheet" href="./style.css?v=11" />
 </head>
 <body>
   <header class="sj-header">
     <div class="sj-container sj-header-row">
       <div>
         <h1>Smart Judge</h1>
-        <p class="sj-sub">فحص متوازي + محكمة التناقضات + تشغيل صامت + مزامنة GitHub + صور ومحادثة</p>
-        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.6 — عداد التفكير، محادثة وطرح أسئلة، ورفع الصور</span>
+        <p class="sj-sub">فحص متوازي + محكمة التناقضات + تشغيل صامت + مزامنة GitHub + أرشفة منظمة</p>
+        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.7 — أرشفة الحوارات بالدفاتر والوسوم</span>
       </div>
       <div class="sj-actions">
         <button id="syncBtn" type="button" class="sj-btn sj-btn-ghost">مزامنة سحابية</button>
@@ -151,20 +151,32 @@
       <div id="webhookOutput" class="sj-code-box sj-small-box">بانتظار الاختبار...</div>
     </section>
 
-    <section class="sj-card">
+    <section id="archiveSectionCard" class="sj-card">
       <div class="sj-section-head">
-        <h2>المحادثات المحفوظة</h2>
+        <h2>🗂️ أرشيف الحوارات والدفاتر</h2>
+        <span id="archiveCountBadge" class="sj-badge">0 حوار</span>
       </div>
+
+      <div style="display:grid;gap:8px;margin-bottom:10px;">
+        <input id="archiveSearchInput" type="text" placeholder="🔍 بحث في الحوارات المؤرشفة..." />
+        <div id="archiveFoldersBar" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input id="newArchiveFolderInput" type="text" placeholder="اسم دفتر أو مشروع جديد..." style="flex:1;min-width:160px;" />
+          <button id="addArchiveFolderBtn" type="button" class="sj-btn sj-btn-ghost">+ دفتر جديد</button>
+          <button id="saveCurrentToArchiveBtn" type="button" class="sj-btn sj-btn-ghost">📌 أرشفة الحوار الحالي</button>
+        </div>
+      </div>
+
       <div id="historyList" class="sj-history-list"></div>
     </section>
   </main>
 
-  <script src="./config.js?v=10"></script>
-  <script src="./smart-analyzer.js?v=10"></script>
-  <script src="./archive-sync.js?v=10"></script>
-  <script src="./sandbox-runner.js?v=10"></script>
-  <script src="./github-sync.js?v=10"></script>
-  <script src="./council-client.js?v=10"></script>
-  <script src="./app.js?v=10"></script>
+  <script src="./config.js?v=11"></script>
+  <script src="./smart-analyzer.js?v=11"></script>
+  <script src="./archive-sync.js?v=11"></script>
+  <script src="./sandbox-runner.js?v=11"></script>
+  <script src="./github-sync.js?v=11"></script>
+  <script src="./council-client.js?v=11"></script>
+  <script src="./app.js?v=11"></script>
 </body>
 </html>
