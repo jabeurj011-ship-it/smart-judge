@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Judge v3.5 — المشاركون في كل عملية</title>
-  <link rel="stylesheet" href="./style.css?v=9" />
+  <title>Smart Judge v3.6 — عداد التفكير، محادثة حرة، ورفع الصور</title>
+  <link rel="stylesheet" href="./style.css?v=10" />
 </head>
 <body>
   <header class="sj-header">
     <div class="sj-container sj-header-row">
       <div>
         <h1>Smart Judge</h1>
-        <p class="sj-sub">فحص متوازي + محكمة التناقضات + تشغيل صامت + مزامنة GitHub</p>
-        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.5 — المشاركون في كل عملية</span>
+        <p class="sj-sub">فحص متوازي + محكمة التناقضات + تشغيل صامت + مزامنة GitHub + صور ومحادثة</p>
+        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.6 — عداد التفكير، محادثة وطرح أسئلة، ورفع الصور</span>
       </div>
       <div class="sj-actions">
         <button id="syncBtn" type="button" class="sj-btn sj-btn-ghost">مزامنة سحابية</button>
@@ -50,19 +50,27 @@
 
     <section class="sj-card">
       <div class="sj-section-head">
-        <h2>السؤال أو الكود أو الملف</h2>
-        <label class="sj-file-label">
-          <span>رفع ملف</span>
-          <input id="fileInput" type="file" hidden />
-        </label>
+        <h2>السؤال أو المحادثة أو الكود أو الملف أو الصورة</h2>
+        <div class="sj-actions" style="gap:6px;flex-wrap:wrap;">
+          <label class="sj-file-label">
+            <span>رفع ملف</span>
+            <input id="fileInput" type="file" hidden />
+          </label>
+          <label class="sj-file-label">
+            <span>🖼️ رفع صورة</span>
+            <input id="imageInput" type="file" accept="image/*" hidden />
+          </label>
+        </div>
       </div>
       <div id="attachedFileBox" class="sj-file-chip hidden"></div>
-      <textarea id="promptInput" rows="5" placeholder="اكتب سؤالك أو الصق الكود هنا..."></textarea>
-      <div class="sj-toolbar">
+      <div id="attachedImageBox" class="sj-file-chip hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;"></div>
+      <textarea id="promptInput" rows="5" placeholder="اكتب سؤالك، أو ابدأ محادثة عادية، أو الصق الكود هنا..."></textarea>
+      <div class="sj-toolbar" style="flex-wrap:wrap;gap:8px;">
         <button id="voiceBtn" type="button" class="sj-btn sj-btn-ghost">تحدث صوتيا</button>
+        <button id="runChatBtn" type="button" class="sj-btn sj-btn-ghost">💬 محادثة وطرح أسئلة</button>
         <button id="runJudgeBtn" type="button" class="sj-btn sj-btn-primary">إطلاق التحكيم الموحد</button>
       </div>
-      <p id="statusText" class="sj-status">جاهز للفحص.</p>
+      <p id="statusText" class="sj-status">جاهز للفحص والمحادثة. <span id="thinkingTimerBadge" class="sj-badge" style="margin-right:6px;">⏱️ مدة التفكير: 0.0ث</span></p>
     </section>
 
     <section id="githubSyncCard" class="sj-card">
@@ -118,7 +126,7 @@
 
     <section id="unifiedResultCard" class="sj-card hidden">
       <div class="sj-section-head">
-        <h2>التقرير الموحد والأخطاء المرصودة</h2>
+        <h2 id="unifiedResultTitle">النتيجة الموحدة والرد</h2>
         <button id="copyUnifiedBtn" type="button" class="sj-btn sj-btn-ghost">نسخ</button>
       </div>
       <div id="unifiedOutput" class="sj-code-box"></div>
@@ -151,12 +159,12 @@
     </section>
   </main>
 
-  <script src="./config.js?v=9"></script>
-  <script src="./smart-analyzer.js?v=9"></script>
-  <script src="./archive-sync.js?v=9"></script>
-  <script src="./sandbox-runner.js?v=9"></script>
-  <script src="./github-sync.js?v=9"></script>
-  <script src="./council-client.js?v=9"></script>
-  <script src="./app.js?v=9"></script>
+  <script src="./config.js?v=10"></script>
+  <script src="./smart-analyzer.js?v=10"></script>
+  <script src="./archive-sync.js?v=10"></script>
+  <script src="./sandbox-runner.js?v=10"></script>
+  <script src="./github-sync.js?v=10"></script>
+  <script src="./council-client.js?v=10"></script>
+  <script src="./app.js?v=10"></script>
 </body>
 </html>
