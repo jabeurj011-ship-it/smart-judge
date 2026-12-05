@@ -104,19 +104,63 @@
   const state = {
     selectedProviders: safeReadJson(SELECTED_KEY, ['gemini', 'groq', 'openrouter', 'deepseek', 'cohere']),
     history: safeReadJson(STORAGE_KEY, []),
+    chatMessages: [],
     attachedFileName: '',
     attachedFileText: '',
     attachedAnalysis: null,
+    attachedImageName: '',
+    attachedImageMime: '',
+    attachedImageDataUrl: '',
     lastCleanCode: '',
     lastCleanFileName: 'fixed-file.js',
     lastJudgeData: null,
     lastSandboxProof: null,
-    lastGhAction: null
+    lastGhAction: null,
+    thinkingInterval: null,
+    thinkingStartTime: 0,
+    lastThinkingDurationMs: 0
   };
 
   function setStatus(msg) {
     const el = $('statusText');
-    if (el) el.textContent = msg;
+    if (!el) return;
+    const badge = $('thinkingTimerBadge');
+    const sec = (state.lastThinkingDurationMs / 1000).toFixed(1);
+    const badgeHtml = `<span id="thinkingTimerBadge" class="sj-badge" style="margin-right:6px;">⏱️ مدة التفكير: ${sec}ث</span>`;
+    el.innerHTML = `${escapeHtml(msg)} ${badge ? badgeHtml : ''}`;
+  }
+
+  function updateThinkingTimerDisplay(ms, running = false) {
+    const badge = $('thinkingTimerBadge');
+    if (!badge) return;
+    const sec = (ms / 1000).toFixed(1);
+    badge.textContent = running ? `⏳ جاري التفكير... ${sec}ث` : `⏱️ مدة التفكير: ${sec}ث`;
+    badge.style.background = running ? '#fef3c7' : '';
+    badge.style.color = running ? '#92400e' : '';
+  }
+
+  function startThinkingTimer() {
+    stopThinkingTimer(false);
+    state.thinkingStartTime = performance.now();
+    updateThinkingTimerDisplay(0, true);
+    state.thinkingInterval = setInterval(() => {
+      const elapsed = performance.now() - state.thinkingStartTime;
+      updateThinkingTimerDisplay(elapsed, true);
+    }, 100);
+  }
+
+  function stopThinkingTimer(keepFinal = true) {
+    if (state.thinkingInterval) {
+      clearInterval(state.thinkingInterval);
+      state.thinkingInterval = null;
+    }
+    if (keepFinal && state.thinkingStartTime > 0) {
+      state.lastThinkingDurationMs = Math.max(0, performance.now() - state.thinkingStartTime);
+      updateThinkingTimerDisplay(state.lastThinkingDurationMs, false);
+    } else if (!keepFinal) {
+      state.lastThinkingDurationMs = 0;
+      updateThinkingTimerDisplay(0, false);
+    }
   }
 
   function setGhStatus(msg) {
@@ -159,11 +203,12 @@
     }
 
     const judgeBlock = !judgeRes
-      ? '<strong>1. التحكيم الموحد:</strong> لم يُنفّذ بعد.'
+      ? '<strong>1. التحكيم / المحادثة:</strong> لم يُنفّذ بعد.'
       : [
-          `<strong>1. التحكيم الموحد:</strong>`,
+          `<strong>1. التحكيم / المحادثة:</strong>`,
           `• المشاركون الفعليون (${activeMembers.length}): ${activeMembers.length ? activeMembers.join('، ') : 'لا يوجد'}`,
           failedMembers.length ? `• لم يشاركوا: ${failedMembers.join('، ')}` : '',
+          state.lastThinkingDurationMs ? `• مدة التفكير: ${(state.lastThinkingDurationMs / 1000).toFixed(1)}ث` : '',
           judgeRes.raw?.judgeName ? `• القاضي / المنسّق: ${judgeRes.raw.judgeName}` : ''
         ]
           .filter(Boolean)
@@ -172,7 +217,7 @@
     const crossBlock = !judgeRes
       ? '<strong>2. محكمة التناقضات:</strong> لم تُنفّذ بعد.'
       : !crossExam || !crossExam.enabled
-      ? '<strong>2. محكمة التناقضات:</strong> لم يُرجع الخادم بيانات الاستجواب المتبادل.'
+      ? '<strong>2. محكمة التناقضات:</strong> غير مفعّلة في هذا الوضع أو لم تُرجع بيانات.'
       : !crossExam.hasConflict
       ? `<strong>2. محكمة التناقضات:</strong> شارك ${activeMembers.length} أعضاء — إجماع كامل بدون مواجهة.`
       : [
@@ -250,7 +295,7 @@
     const chip = $('attachedFileBox');
     if (chip) {
       chip.classList.remove('hidden');
-      chip.innerHTML = `<span>${escapeHtml(fileName)} (${state.attachedAnalysis.lineCount} سطر)</span><button id="removeFileBtn" type="button" class="sj-btn sj-btn-ghost">إزالة</button>`;
+      chip.innerHTML = `<span>📄 ${escapeHtml(fileName)} (${state.attachedAnalysis.lineCount} سطر)</span><button id="removeFileBtn" type="button" class="sj-btn sj-btn-ghost">إزالة</button>`;
       const rmBtn = $('removeFileBtn');
       if (rmBtn) {
         rmBtn.addEventListener('click', () => {
@@ -262,6 +307,58 @@
         });
       }
     }
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('تعذر قراءة الصورة'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function setAttachedImage(fileName, mimeType, dataUrl) {
+    state.attachedImageName = fileName;
+    state.attachedImageMime = mimeType || 'image/jpeg';
+    state.attachedImageDataUrl = dataUrl;
+
+    const box = $('attachedImageBox');
+    if (!box) return;
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(fileName)}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" />
+        <span>🖼️ ${escapeHtml(fileName)}</span>
+      </div>
+      <button id="removeImageBtn" type="button" class="sj-btn sj-btn-ghost">إزالة الصورة</button>
+    `;
+    const rmBtn = $('removeImageBtn');
+    if (rmBtn) {
+      rmBtn.addEventListener('click', () => {
+        state.attachedImageName = '';
+        state.attachedImageMime = '';
+        state.attachedImageDataUrl = '';
+        if ($('imageInput')) $('imageInput').value = '';
+        box.classList.add('hidden');
+        box.innerHTML = '';
+      });
+    }
+  }
+
+  function buildPromptWithMedia(rawPrompt) {
+    const parts = [];
+    const text = String(rawPrompt || '').trim();
+    if (text) parts.push(text);
+
+    if (state.attachedImageDataUrl) {
+      const approxKb = Math.round((state.attachedImageDataUrl.length * 3) / 4 / 1024);
+      parts.push(
+        `[صورة مرفقة: ${state.attachedImageName || 'image'} | النوع: ${state.attachedImageMime} | الحجم التقريبي: ${approxKb}KB]\nملاحظة: أجب عن أي سؤال متعلق بالصورة أو وصف محتواها وما يظهر فيها بوضوح ودقة، وإذا لم تتمكن من معاينة بيانات الصورة مباشرة فأوضِح ذلك بوضوح.`
+      );
+    }
+
+    return parts.join('\n\n').trim();
   }
 
   function getProvidersList() {
@@ -459,6 +556,86 @@
       .join('');
   }
 
+  function buildChatTranscript(newUserText) {
+    const historyLines = state.chatMessages.slice(-8).map((m) =>
+      m.role === 'user' ? `المستخدم: ${m.text}` : `المساعد: ${m.text}`
+    );
+    if (!historyLines.length) return newUserText;
+    return `سياق المحادثة السابقة:\n${historyLines.join('\n')}\n\nالسؤال / الرسالة الجديدة:\n${newUserText}`;
+  }
+
+  async function handleRunChatQuestion() {
+    const rawPrompt = ($('promptInput') && $('promptInput').value) || '';
+    const combinedPrompt = buildPromptWithMedia(buildChatTranscript(rawPrompt));
+    const attachedFiles = state.attachedFileName
+      ? [{ name: state.attachedFileName, content: state.attachedFileText }]
+      : [];
+
+    if (!combinedPrompt.trim() && !attachedFiles.length && !state.attachedImageDataUrl) {
+      setStatus('اكتب سؤالاً أو رسالة للمحادثة أو ارفع صورة أولاً.');
+      return;
+    }
+
+    if ($('unifiedResultTitle')) {
+      $('unifiedResultTitle').textContent = '💬 المحادثة والأسئلة';
+    }
+    if ($('crossExamCard')) $('crossExamCard').classList.add('hidden');
+    await renderCleanCode('', '');
+
+    startThinkingTimer();
+    setStatus('جاري إرسال السؤال إلى النماذج وحساب مدة التفكير...');
+
+    const result =
+      typeof C.runCouncilQuery === 'function'
+        ? await C.runCouncilQuery({
+            prompt: combinedPrompt,
+            mode: 'question',
+            providers: state.selectedProviders,
+            fileContext: state.attachedAnalysis,
+            files: attachedFiles,
+            image: state.attachedImageDataUrl
+              ? {
+                  name: state.attachedImageName,
+                  mimeType: state.attachedImageMime,
+                  dataUrl: state.attachedImageDataUrl
+                }
+              : null
+          })
+        : { ok: false, error: 'CouncilClient غير متوفر', responses: [], crossExam: null };
+
+    stopThinkingTimer(true);
+    state.lastJudgeData = result;
+
+    const firstOk = Array.isArray(result.responses) ? result.responses.find((r) => r.ok && r.text) : null;
+    const replyText = firstOk
+      ? formatModelText(firstOk.text)
+      : result.unified || result.error || 'لم يرد أي نموذج.';
+
+    if (rawPrompt.trim()) {
+      state.chatMessages.push({ role: 'user', text: rawPrompt.trim() });
+    }
+    if (firstOk) {
+      state.chatMessages.push({ role: 'assistant', text: replyText.slice(0, 800) });
+    }
+
+    if ($('unifiedResultCard')) $('unifiedResultCard').classList.remove('hidden');
+    if ($('unifiedOutput')) $('unifiedOutput').textContent = replyText;
+    renderResponses(result.responses);
+    renderProcessParticipants();
+
+    const sec = (state.lastThinkingDurationMs / 1000).toFixed(1);
+    setStatus(result.ok ? `تمت الإجابة في ${sec}ث.` : `تنبيه (${sec}ث): ${result.error}`);
+
+    const entry = {
+      title: `💬 ${(rawPrompt || state.attachedImageName || 'محادثة').slice(0, 56)}`,
+      time: new Date().toLocaleString('ar-TN'),
+      summary: replyText
+    };
+    state.history.unshift(entry);
+    saveState();
+    renderHistory();
+  }
+
   async function handlePushCleanCode() {
     if (!GH || typeof GH.pushFile !== 'function') {
       setGhStatus('وحدة github-sync.js غير متوفرة.');
@@ -483,7 +660,7 @@
     const res = await GH.pushFile({
       path: rawPath,
       content: state.lastCleanCode,
-      message: commitMsg || `Smart Judge v3.5: update ${rawPath}`,
+      message: commitMsg || `Smart Judge v3.6: update ${rawPath}`,
       customCfg: cfg
     });
 
@@ -525,6 +702,20 @@
         if (!file) return;
         const text = await file.text();
         setAttachedFile(file.name, text);
+      });
+    }
+
+    if ($('imageInput')) {
+      $('imageInput').addEventListener('change', async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        try {
+          const dataUrl = await readFileAsDataUrl(file);
+          setAttachedImage(file.name, file.type || 'image/jpeg', dataUrl);
+          setStatus(`تم إرفاق الصورة (${file.name}).`);
+        } catch (err) {
+          setStatus(err && err.message ? err.message : 'تعذر تحميل الصورة.');
+        }
       });
     }
 
@@ -595,29 +786,48 @@
       });
     }
 
+    if ($('runChatBtn')) {
+      $('runChatBtn').addEventListener('click', handleRunChatQuestion);
+    }
+
     if ($('runJudgeBtn')) {
       $('runJudgeBtn').addEventListener('click', async () => {
         const rawPrompt = ($('promptInput') && $('promptInput').value) || '';
+        const combinedPrompt = buildPromptWithMedia(rawPrompt);
         const attachedFiles = state.attachedFileName
           ? [{ name: state.attachedFileName, content: state.attachedFileText }]
           : [];
 
-        if (!rawPrompt.trim() && !attachedFiles.length) {
-          setStatus('اكتب سؤالاً أو ارفع ملفاً أولاً.');
+        if (!combinedPrompt.trim() && !attachedFiles.length && !state.attachedImageDataUrl) {
+          setStatus('اكتب سؤالاً أو ارفع ملفاً أو صورة أولاً.');
           return;
         }
 
+        if ($('unifiedResultTitle')) {
+          $('unifiedResultTitle').textContent = 'التقرير الموحد والأخطاء المرصودة';
+        }
+
+        startThinkingTimer();
         setStatus('جاري إرسال الطلب إلى مجلس النماذج ومحكمة التناقضات...');
+
         const result =
           typeof C.runCouncilQuery === 'function'
             ? await C.runCouncilQuery({
-                prompt: rawPrompt,
+                prompt: combinedPrompt,
                 providers: state.selectedProviders,
                 fileContext: state.attachedAnalysis,
-                files: attachedFiles
+                files: attachedFiles,
+                image: state.attachedImageDataUrl
+                  ? {
+                      name: state.attachedImageName,
+                      mimeType: state.attachedImageMime,
+                      dataUrl: state.attachedImageDataUrl
+                    }
+                  : null
               })
             : { ok: false, error: 'CouncilClient غير متوفر', responses: [], crossExam: null };
 
+        stopThinkingTimer(true);
         state.lastJudgeData = result;
         const cleanCode = result.raw?.verdict?.clean_code || '';
         renderCrossExam(result.crossExam);
@@ -638,18 +848,19 @@
           await renderCleanCode('', '');
         }
 
+        const sec = (state.lastThinkingDurationMs / 1000).toFixed(1);
         if (result.ok) {
           setStatus(
             cleanCode
-              ? 'اكتمل التحكيم ومحكمة التناقضات والإثبات بالتشغيل الصامت.'
-              : 'اكتمل التحكيم الموحد ومحكمة التناقضات.'
+              ? `اكتمل التحكيم والمحكمة والتشغيل الصامت في ${sec}ث.`
+              : `اكتمل التحكيم الموحد ومحكمة التناقضات في ${sec}ث.`
           );
         } else {
-          setStatus(`تنبيه: ${result.error}`);
+          setStatus(`تنبيه (${sec}ث): ${result.error}`);
         }
 
         const entry = {
-          title: (rawPrompt || state.attachedFileName || 'فحص').slice(0, 60),
+          title: (rawPrompt || state.attachedFileName || state.attachedImageName || 'فحص').slice(0, 60),
           time: new Date().toLocaleString('ar-TN'),
           summary: unifiedText
         };
@@ -753,6 +964,7 @@
 
     if ($('clearBtn')) {
       $('clearBtn').addEventListener('click', () => {
+        stopThinkingTimer(false);
         if ($('promptInput')) $('promptInput').value = '';
         if ($('unifiedOutput')) $('unifiedOutput').textContent = '';
         if ($('unifiedResultCard')) $('unifiedResultCard').classList.add('hidden');
@@ -762,6 +974,7 @@
         state.lastCleanCode = '';
         state.lastJudgeData = null;
         state.lastSandboxProof = null;
+        state.chatMessages = [];
         renderProcessParticipants();
         setStatus('تم بدء محادثة جديدة.');
       });
