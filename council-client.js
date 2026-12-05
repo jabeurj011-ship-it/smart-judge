@@ -1,8 +1,8 @@
 (() => {
   'use strict';
 
-  const DEFAULT_PROXY_URL = 'https://tlgfwkbsgaiyylhhmywv.supabase.co/functions/v1/council-proxy';
-  const DEFAULT_WEBHOOK_URL = 'https://tlgfwkbsgaiyylhhmywv.supabase.co/functions/v1/social-webhook';
+  const DEFAULT_PROXY_URL = 'https://fbiilkvgtcmuflvhcaxr.supabase.co/functions/v1/council-proxy';
+  const DEFAULT_WEBHOOK_URL = 'https://fbiilkvgtcmuflvhcaxr.supabase.co/functions/v1/social-webhook';
 
   function getEndpoints() {
     const cfg = window.SMART_JUDGE_CONFIG || window.APP_CONFIG || {};
@@ -12,8 +12,11 @@
       localStorage.getItem('council_proxy_url') ||
       '';
 
+    const validSaved =
+      savedProxy && !savedProxy.includes('tlgfwkbsgaiyylhhmywv') ? savedProxy : '';
+
     const proxyUrl = (
-      savedProxy ||
+      validSaved ||
       cfg.councilProxyUrl ||
       cfg.DEFAULT_ENDPOINT ||
       cfg.PROXY_URL ||
