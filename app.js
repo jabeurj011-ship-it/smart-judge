@@ -1,6 +1,15 @@
 (() => {
   'use strict';
 
+  const FALLBACK_PROVIDERS = [
+    { id: 'gemini', name: 'Gemini' },
+    { id: 'groq', name: 'Groq (GPT-OSS)' },
+    { id: 'openrouter', name: 'OpenRouter' },
+    { id: 'cohere', name: 'Cohere' },
+    { id: 'cloudflare', name: 'Cloudflare AI' },
+    { id: 'deepseek', name: 'DeepSeek' }
+  ];
+
   const A = window.SmartAnalyzer || {};
   const C = window.CouncilClient || {};
   const Arch = window.SmartJudgeArchive || null;
@@ -9,11 +18,85 @@
   const STORAGE_KEY = 'smart_judge_history_v1';
   const SELECTED_KEY = 'smart_judge_selected_providers_v1';
 
+  function safeReadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatStructuredObj(obj) {
+    const parts = [];
+    if (Array.isArray(obj.confirmed_errors) && obj.confirmed_errors.length) {
+      parts.push('الأخطاء / الحقائق المؤكدة:\n• ' + obj.confirmed_errors.join('\n• '));
+    }
+    if (Array.isArray(obj.additional_notes) && obj.additional_notes.length) {
+      parts.push('ملاحظات إضافية:\n• ' + obj.additional_notes.join('\n• '));
+    }
+    if (obj.detailed_report && String(obj.detailed_report).trim()) {
+      parts.push('التقرير:\n' + String(obj.detailed_report).trim());
+    }
+    if (obj.clean_code && String(obj.clean_code).trim()) {
+      parts.push('الكود المصحح:\n' + String(obj.clean_code).trim());
+    }
+    return parts.join('\n\n');
+  }
+
+  function formatModelText(raw) {
+    if (!raw) return '';
+    let text = String(raw).trim();
+    text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+
+    if (text.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed === 'object') {
+          const formatted = formatStructuredObj(parsed);
+          if (formatted) return formatted;
+        }
+      } catch (_) {
+        const extracted = [];
+        const errMatch = text.match(/"confirmed_errors"\s*:\s*\[([\s\S]*?)\]/);
+        if (errMatch) {
+          const items = Array.from(errMatch[1].matchAll(/"((?:\\.|[^"\\])*)"/g)).map((m) =>
+            m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"')
+          );
+          if (items.length) extracted.push('الأخطاء / الحقائق المؤكدة:\n• ' + items.join('\n• '));
+        }
+        const notesMatch = text.match(/"additional_notes"\s*:\s*\[([\s\S]*?)\]/);
+        if (notesMatch) {
+          const items = Array.from(notesMatch[1].matchAll(/"((?:\\.|[^"\\])*)"/g)).map((m) =>
+            m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"')
+          );
+          if (items.length) extracted.push('ملاحظات إضافية:\n• ' + items.join('\n• '));
+        }
+        const repMatch = text.match(/"detailed_report"\s*:\s*"((?:\\.|[^"\\])*)"/);
+        if (repMatch && repMatch[1].trim()) {
+          extracted.push('التقرير:\n' + repMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"'));
+        }
+        if (extracted.length) return extracted.join('\n\n');
+        return text.replace(/\\n/g, '\n').replace(/\\"/g, '"');
+      }
+    }
+    return text;
+  }
+
   const state = {
-    selectedProviders: JSON.parse(
-      localStorage.getItem(SELECTED_KEY) || '["gemini","groq","openrouter","deepseek","cohere"]'
-    ),
-    history: JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'),
+    selectedProviders: safeReadJson(SELECTED_KEY, ['gemini', 'groq', 'openrouter', 'deepseek', 'cohere']),
+    history: safeReadJson(STORAGE_KEY, []),
     attachedFileName: '',
     attachedFileText: '',
     attachedAnalysis: null
@@ -25,25 +108,70 @@
   }
 
   function saveState() {
-    localStorage.setItem(SELECTED_KEY, JSON.stringify(state.selectedProviders));
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history.slice(0, 30)));
+    try {
+      localStorage.setItem(SELECTED_KEY, JSON.stringify(state.selectedProviders));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history.slice(0, 30)));
+    } catch (_) {}
+  }
+
+  function getProvidersList() {
+    return Array.isArray(A.FREE_PROVIDERS) && A.FREE_PROVIDERS.length
+      ? A.FREE_PROVIDERS
+      : FALLBACK_PROVIDERS;
   }
 
   function renderProviders() {
     const bar = $('providersBar');
-    if (!bar || !Array.isArray(A.FREE_PROVIDERS)) return;
-    bar.innerHTML = A.FREE_PROVIDERS.map((p) => {
-      const active = state.selectedProviders.includes(p.id);
-      return `
-        <button type="button" data-pid="${p.id}" class="sj-provider-pill ${active ? 'active' : ''}">
+    if (!bar) return;
+    const providers = getProvidersList();
+    bar.innerHTML = providers
+      .map((p) => {
+        const active = state.selectedProviders.includes(p.id);
+        return `
+        <button type="button" data-pid="${escapeHtml(p.id)}" class="sj-provider-pill ${active ? 'active' : ''}">
           <span>${active ? '✓' : '+'}</span>
-          <span>${p.name}</span>
+          <span>${escapeHtml(p.name)}</span>
         </button>
       `;
-    }).join('');
+      })
+      .join('');
     if ($('activeProvidersCount')) {
       $('activeProvidersCount').textContent = `${state.selectedProviders.length} مزود نشط`;
     }
+  }
+
+  function renderCrossExam(crossExam) {
+    const card = $('crossExamCard');
+    const out = $('crossExamOutput');
+    const badge = $('crossExamBadge');
+    if (!card || !out) return;
+
+    if (!crossExam || !crossExam.enabled) {
+      card.classList.add('hidden');
+      return;
+    }
+
+    card.classList.remove('hidden');
+
+    if (!crossExam.hasConflict) {
+      if (badge) badge.textContent = 'إجماع كامل ✓';
+      out.textContent = crossExam.consensusNote || 'لم تُرصد أي تناقضات جوهرية بين أعضاء المجلس.';
+      return;
+    }
+
+    if (badge) badge.textContent = 'مواجهة مباشرة ⚡';
+    const lines = [`📌 نقطة الخلاف: ${crossExam.topic || 'خلاف تقني بين عضوين'}`, ''];
+    (crossExam.duel || []).forEach((d) => {
+      const icon = d.stance === 'صمد' ? '🛡️' : d.stance === 'تراجع' ? '🏳️' : '⚖️';
+      lines.push(`${icon} ${d.name} [${d.stance || 'محايد'}]:`);
+      if (d.initialClaim) lines.push(`  • الادعاء الأولي: ${d.initialClaim}`);
+      if (d.defense) lines.push(`  • الرد بعد الاستجواب: ${d.defense}`);
+      lines.push('');
+    });
+    if (crossExam.finalRuling) {
+      lines.push(`⚖️ الحكم النهائي: ${crossExam.finalRuling}`);
+    }
+    out.textContent = lines.join('\n');
   }
 
   function normalizeHistoryItems(items) {
@@ -75,10 +203,10 @@
         (h, idx) => `
       <div class="sj-history-item">
         <div class="sj-history-meta">
-          <strong>${h.title}</strong>
-          <span class="sj-sub">${h.time}</span>
+          <strong>${escapeHtml(h.title)}</strong>
+          <span class="sj-sub">${escapeHtml(h.time)}</span>
         </div>
-        ${h.summary ? `<div class="sj-code-box sj-small-box">${String(h.summary).slice(0, 500)}</div>` : ''}
+        ${h.summary ? `<div class="sj-code-box sj-small-box">${escapeHtml(String(h.summary).slice(0, 500))}</div>` : ''}
         <div class="sj-actions">
           <button type="button" data-restore-idx="${idx}" class="sj-btn sj-btn-ghost">استعادة</button>
           <button type="button" data-export-idx="${idx}" class="sj-btn sj-btn-ghost">تصدير MD</button>
@@ -97,14 +225,16 @@
       return;
     }
     box.innerHTML = responses
-      .map(
-        (r) => `
+      .map((r) => {
+        const display = r.ok ? formatModelText(r.text) : r.error || 'لم يشارك';
+        const timeTag = r.durationMs ? ` (${(r.durationMs / 1000).toFixed(1)}ث)` : '';
+        return `
       <div class="sj-model-item">
-        <strong>${r.provider || r.id || 'نموذج'}</strong>
-        <div class="sj-code-box sj-small-box">${r.text || r.error || ''}</div>
+        <strong>${escapeHtml(r.provider || r.id || 'نموذج')} ${r.ok ? '✓' : '✗'}${escapeHtml(timeTag)}</strong>
+        <div class="sj-code-box sj-small-box">${escapeHtml(display)}</div>
       </div>
-    `
-      )
+    `;
+      })
       .join('');
   }
 
@@ -141,7 +271,7 @@
         const chip = $('attachedFileBox');
         if (chip) {
           chip.classList.remove('hidden');
-          chip.innerHTML = `<span>${file.name} (${state.attachedAnalysis.lineCount} سطر)</span><button id="removeFileBtn" type="button" class="sj-btn sj-btn-ghost">إزالة</button>`;
+          chip.innerHTML = `<span>${escapeHtml(file.name)} (${state.attachedAnalysis.lineCount} سطر)</span><button id="removeFileBtn" type="button" class="sj-btn sj-btn-ghost">إزالة</button>`;
           const rmBtn = $('removeFileBtn');
           if (rmBtn) {
             rmBtn.addEventListener('click', () => {
@@ -179,34 +309,44 @@
     if ($('runJudgeBtn')) {
       $('runJudgeBtn').addEventListener('click', async () => {
         const rawPrompt = ($('promptInput') && $('promptInput').value) || '';
-        const combined =
-          typeof A.buildCombinedPrompt === 'function'
-            ? A.buildCombinedPrompt(rawPrompt, state.attachedAnalysis, state.attachedFileText)
-            : rawPrompt;
+        const attachedFiles = state.attachedFileName
+          ? [{ name: state.attachedFileName, content: state.attachedFileText }]
+          : [];
 
-        if (!combined.trim()) {
+        if (!rawPrompt.trim() && !attachedFiles.length) {
           setStatus('اكتب سؤالاً أو ارفع ملفاً أولاً.');
           return;
         }
 
-        setStatus('جاري إرسال الطلب إلى النماذج...');
+        setStatus('جاري إرسال الطلب إلى مجلس النماذج ومحكمة التناقضات...');
         const result =
           typeof C.runCouncilQuery === 'function'
             ? await C.runCouncilQuery({
-                prompt: combined,
+                prompt: rawPrompt,
                 providers: state.selectedProviders,
-                fileContext: state.attachedAnalysis
+                fileContext: state.attachedAnalysis,
+                files: attachedFiles
               })
-            : { ok: false, error: 'CouncilClient غير متوفر', responses: [] };
+            : { ok: false, error: 'CouncilClient غير متوفر', responses: [], crossExam: null };
 
         const unifiedText =
           result.unified ||
           (typeof A.synthesizeJudgeResponses === 'function' ? A.synthesizeJudgeResponses(result.responses) : '');
 
+        renderCrossExam(result.crossExam);
         if ($('unifiedResultCard')) $('unifiedResultCard').classList.remove('hidden');
-        if ($('unifiedOutput')) $('unifiedOutput').textContent = unifiedText;
+        if ($('unifiedOutput')) $('unifiedOutput').textContent = unifiedText || result.error || '';
         renderResponses(result.responses);
-        setStatus(result.ok ? 'اكتمل التحكيم الموحد.' : `تنبيه: ${result.error}`);
+
+        if (result.ok) {
+          if (result.crossExam && result.crossExam.enabled) {
+            setStatus('اكتمل التحكيم الموحد ومحكمة التناقضات.');
+          } else {
+            setStatus('اكتمل التحكيم الموحد (لم يصل رد محكمة التناقضات — تأكد من نشر index-v2.ts على Supabase).');
+          }
+        } else {
+          setStatus(`تنبيه: ${result.error}`);
+        }
 
         const entry = {
           title: (rawPrompt || state.attachedFileName || 'فحص').slice(0, 60),
@@ -215,30 +355,6 @@
         };
         state.history.unshift(entry);
         saveState();
-
-        if (Arch && typeof Arch.saveSession === 'function') {
-          await Arch.saveSession({
-            mode: 'code',
-            target: state.selectedProviders.join(','),
-            content: combined,
-            files: state.attachedFileName ? [{ name: state.attachedFileName }] : [],
-            result: {
-              judgeName: 'مجلس الكود',
-              verdict: {
-                confirmed_errors: state.attachedAnalysis?.findings || [],
-                additional_notes: [],
-                clean_code: unifiedText,
-                detailed_report: unifiedText
-              },
-              members: (result.responses || []).map((r) => ({
-                name: r.provider || r.id || 'نموذج',
-                participated: Boolean(r.ok),
-                durationMs: Number(r.durationMs || 0)
-              }))
-            }
-          });
-        }
-
         renderHistory();
       });
     }
@@ -308,6 +424,7 @@
         if ($('promptInput')) $('promptInput').value = '';
         if ($('unifiedOutput')) $('unifiedOutput').textContent = '';
         if ($('unifiedResultCard')) $('unifiedResultCard').classList.add('hidden');
+        if ($('crossExamCard')) $('crossExamCard').classList.add('hidden');
         if ($('modelsOutputList')) $('modelsOutputList').innerHTML = '';
         setStatus('تم بدء محادثة جديدة.');
       });
