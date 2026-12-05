@@ -108,7 +108,10 @@
     attachedFileText: '',
     attachedAnalysis: null,
     lastCleanCode: '',
-    lastCleanFileName: 'fixed-file.js'
+    lastCleanFileName: 'fixed-file.js',
+    lastJudgeData: null,
+    lastSandboxProof: null,
+    lastGhAction: null
   };
 
   function setStatus(msg) {
@@ -126,6 +129,77 @@
       localStorage.setItem(SELECTED_KEY, JSON.stringify(state.selectedProviders));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history.slice(0, 30)));
     } catch (_) {}
+  }
+
+  function renderProcessParticipants() {
+    const body = $('processParticipantsBody');
+    const badge = $('participantsSummaryBadge');
+    if (!body) return;
+
+    const judgeRes = state.lastJudgeData;
+    const members = Array.isArray(judgeRes?.responses) ? judgeRes.responses : [];
+    const activeMembers = members.filter((m) => m.ok).map((m) => m.provider || 'نموذج');
+    const failedMembers = members
+      .filter((m) => !m.ok)
+      .map((m) => `${m.provider || 'نموذج'} (${m.error || 'لم يشارك'})`);
+
+    const crossExam = judgeRes?.crossExam || null;
+    const duelNames = Array.isArray(crossExam?.duel)
+      ? crossExam.duel.map((d) => `${d.name} [${d.stance || 'محايد'}]`)
+      : [];
+
+    const hasCleanCode = Boolean(state.lastCleanCode);
+    const proof = state.lastSandboxProof;
+    const gh = state.lastGhAction;
+
+    if (badge) {
+      badge.textContent = judgeRes
+        ? `${activeMembers.length} مشارك نشط`
+        : 'بانتظار عملية';
+    }
+
+    const judgeBlock = !judgeRes
+      ? '<strong>1. التحكيم الموحد:</strong> لم يُنفّذ بعد.'
+      : [
+          `<strong>1. التحكيم الموحد:</strong>`,
+          `• المشاركون الفعليون (${activeMembers.length}): ${activeMembers.length ? activeMembers.join('، ') : 'لا يوجد'}`,
+          failedMembers.length ? `• لم يشاركوا: ${failedMembers.join('، ')}` : '',
+          judgeRes.raw?.judgeName ? `• القاضي / المنسّق: ${judgeRes.raw.judgeName}` : ''
+        ]
+          .filter(Boolean)
+          .join('\n');
+
+    const crossBlock = !judgeRes
+      ? '<strong>2. محكمة التناقضات:</strong> لم تُنفّذ بعد.'
+      : !crossExam || !crossExam.enabled
+      ? '<strong>2. محكمة التناقضات:</strong> لم يُرجع الخادم بيانات الاستجواب المتبادل.'
+      : !crossExam.hasConflict
+      ? `<strong>2. محكمة التناقضات:</strong> شارك ${activeMembers.length} أعضاء — إجماع كامل بدون مواجهة.`
+      : [
+          `<strong>2. محكمة التناقضات:</strong>`,
+          `• أطراف المواجهة: ${duelNames.length ? duelNames.join(' × ') : 'عضوان متنازعان'}`,
+          `• المحقق / الحكم: ${crossExam.finalRuling || 'اكتمل الاستجواب'}`
+        ].join('\n');
+
+    const cleanAndSandboxBlock = !hasCleanCode
+      ? '<strong>3. النسخة النظيفة والتشغيل الصامت:</strong> لا توجد نسخة نظيفة مخرّجة بعد.'
+      : [
+          `<strong>3. النسخة النظيفة والتشغيل الصامت:</strong>`,
+          `• المُعدّ: مجلس النماذج (${activeMembers.join('، ') || 'العضو الأساسي'})`,
+          `• المُختبِر الصامت: SandboxRunner (${proof ? `${proof.type.toUpperCase()} — ${proof.badge}` : 'قيد الفحص'})`
+        ].join('\n');
+
+    const ghBlock = !gh
+      ? ''
+      : [
+          `<strong>4. مزامنة GitHub (${gh.type === 'pull' ? 'تنزيل' : 'رفع'}):</strong>`,
+          `• المنفّذ: GitHubSync API ← ${gh.repoLabel} (${gh.path})`
+        ].join('\n');
+
+    body.innerHTML = [judgeBlock, crossBlock, cleanAndSandboxBlock, ghBlock]
+      .filter(Boolean)
+      .map((htmlLine) => `<div class="sj-code-box sj-small-box">${htmlLine.replace(/\n/g, '<br>')}</div>`)
+      .join('');
   }
 
   function refreshGhBadge() {
@@ -256,10 +330,12 @@
     if (!statusBadge || !reportBox) return;
 
     if (!S || typeof S.verifyCode !== 'function') {
+      state.lastSandboxProof = null;
       statusBadge.textContent = 'المختبر غير متاح';
       statusBadge.style.background = '';
       statusBadge.style.color = '';
       reportBox.textContent = 'تأكد من رفع ملف sandbox-runner.js في الجذر.';
+      renderProcessParticipants();
       return;
     }
 
@@ -269,6 +345,7 @@
     reportBox.textContent = '⏳ جاري تشغيل الكود بصمت في بيئة معزولة للتأكد من خلوّه من الأخطاء...';
 
     const proof = await S.verifyCode(code, fileName);
+    state.lastSandboxProof = proof;
 
     statusBadge.textContent = proof.badge;
     if (proof.ok) {
@@ -287,6 +364,7 @@
       lines.push('\nملاحظات البيئة المعزولة:\n• ' + proof.warnings.join('\n• '));
     }
     reportBox.textContent = lines.join('\n');
+    renderProcessParticipants();
   }
 
   async function renderCleanCode(cleanCode, fileName) {
@@ -299,7 +377,9 @@
     const trimmed = String(cleanCode || '').trim();
     if (!trimmed) {
       state.lastCleanCode = '';
+      state.lastSandboxProof = null;
       card.classList.add('hidden');
+      renderProcessParticipants();
       return;
     }
 
@@ -403,11 +483,17 @@
     const res = await GH.pushFile({
       path: rawPath,
       content: state.lastCleanCode,
-      message: commitMsg || `Smart Judge v3.4: update ${rawPath}`,
+      message: commitMsg || `Smart Judge v3.5: update ${rawPath}`,
       customCfg: cfg
     });
 
     if (res.ok) {
+      state.lastGhAction = {
+        type: 'push',
+        repoLabel: `${cfg.owner}/${cfg.repo}@${cfg.branch}`,
+        path: res.path
+      };
+      renderProcessParticipants();
       setGhStatus(`✅ تم رفع الملف (${res.path}) بنجاح إلى فرع ${cfg.branch} (Commit: ${(res.commitSha || '').slice(0, 7)}).`);
       setStatus(`تم رفع ${res.path} إلى GitHub بنجاح.`);
     } else {
@@ -464,6 +550,12 @@
         const res = await GH.pullFile(path, cfg);
         if (res.ok) {
           setAttachedFile(res.path, res.content);
+          state.lastGhAction = {
+            type: 'pull',
+            repoLabel: `${cfg.owner}/${cfg.repo}@${cfg.branch}`,
+            path: res.path
+          };
+          renderProcessParticipants();
           setGhStatus(`✅ تم تنزيل ${res.path} (${res.content.split(/\r?\n/).length} سطر) وإرفاقه جاهزاً للفحص.`);
           setStatus(`تم تنزيل ${res.path} من GitHub.`);
         } else {
@@ -526,6 +618,7 @@
               })
             : { ok: false, error: 'CouncilClient غير متوفر', responses: [], crossExam: null };
 
+        state.lastJudgeData = result;
         const cleanCode = result.raw?.verdict?.clean_code || '';
         renderCrossExam(result.crossExam);
 
@@ -536,6 +629,7 @@
         if ($('unifiedResultCard')) $('unifiedResultCard').classList.remove('hidden');
         if ($('unifiedOutput')) $('unifiedOutput').textContent = unifiedText || result.error || '';
         renderResponses(result.responses);
+        renderProcessParticipants();
 
         if (cleanCode) {
           setStatus('جاري اختبار النسخة النظيفة بالتشغيل الصامت...');
@@ -666,6 +760,9 @@
         if ($('cleanCodeCard')) $('cleanCodeCard').classList.add('hidden');
         if ($('modelsOutputList')) $('modelsOutputList').innerHTML = '';
         state.lastCleanCode = '';
+        state.lastJudgeData = null;
+        state.lastSandboxProof = null;
+        renderProcessParticipants();
         setStatus('تم بدء محادثة جديدة.');
       });
     }
@@ -683,6 +780,7 @@
 
   renderProviders();
   renderHistory();
+  renderProcessParticipants();
   initGhForm();
   bindEvents();
 })();
