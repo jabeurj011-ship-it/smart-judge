@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Judge — الفحص المتوازي والرد الذكي</title>
-  <link rel="stylesheet" href="./style.css" />
+  <title>Smart Judge — الفحص المتوازي ومحكمة التناقضات</title>
+  <link rel="stylesheet" href="./style.css?v=4" />
 </head>
 <body>
   <header class="sj-header">
     <div class="sj-container sj-header-row">
       <div>
         <h1>Smart Judge</h1>
-        <p class="sj-sub">فحص متوازي عبر نماذج متعددة + توحيد وإصلاح + وكيل الرسائل</p>
+        <p class="sj-sub">فحص متوازي عبر نماذج متعددة + محكمة التناقضات + وكيل الرسائل</p>
       </div>
       <div class="sj-actions">
         <button id="syncBtn" type="button" class="sj-btn sj-btn-ghost">مزامنة سحابية</button>
@@ -44,6 +44,14 @@
         <button id="runJudgeBtn" type="button" class="sj-btn sj-btn-primary">إطلاق التحكيم الموحد</button>
       </div>
       <p id="statusText" class="sj-status">جاهز للفحص.</p>
+    </section>
+
+    <section id="crossExamCard" class="sj-card hidden">
+      <div class="sj-section-head">
+        <h2>⚖️ محكمة التناقضات والاستجواب المتبادل</h2>
+        <span id="crossExamBadge" class="sj-badge">جاهز</span>
+      </div>
+      <div id="crossExamOutput" class="sj-code-box"></div>
     </section>
 
     <section id="unifiedResultCard" class="sj-card hidden">
@@ -81,9 +89,10 @@
     </section>
   </main>
 
-  <script src="./smart-analyzer.js"></script>
-  <script src="./archive-sync.js"></script>
-  <script src="./council-client.js"></script>
-  <script src="./app.js"></script>
+  <script src="./config.js?v=4"></script>
+  <script src="./smart-analyzer.js?v=4"></script>
+  <script src="./archive-sync.js?v=4"></script>
+  <script src="./council-client.js?v=4"></script>
+  <script src="./app.js?v=4"></script>
 </body>
 </html>
