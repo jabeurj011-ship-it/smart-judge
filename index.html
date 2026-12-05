@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Judge v3.3 — الإثبات بالتشغيل الصامت</title>
-  <link rel="stylesheet" href="./style.css?v=7" />
+  <title>Smart Judge v3.4 — ربط التنزيل والرفع مع GitHub</title>
+  <link rel="stylesheet" href="./style.css?v=8" />
 </head>
 <body>
   <header class="sj-header">
     <div class="sj-container sj-header-row">
       <div>
         <h1>Smart Judge</h1>
-        <p class="sj-sub">فحص متوازي + محكمة التناقضات + نسخة نظيفة + إثبات بالتشغيل الصامت</p>
-        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.3 — الإثبات بالتشغيل الصامت</span>
+        <p class="sj-sub">فحص متوازي + محكمة التناقضات + تشغيل صامت + مزامنة GitHub</p>
+        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.4 — ربط التنزيل والرفع مع GitHub</span>
       </div>
       <div class="sj-actions">
         <button id="syncBtn" type="button" class="sj-btn sj-btn-ghost">مزامنة سحابية</button>
@@ -47,6 +47,29 @@
       <p id="statusText" class="sj-status">جاهز للفحص.</p>
     </section>
 
+    <section id="githubSyncCard" class="sj-card">
+      <details id="githubSyncDetails">
+        <summary style="cursor:pointer;font-weight:700;list-style:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
+          <span>🐙 ربط التنزيل والرفع المباشر مع GitHub</span>
+          <span id="ghConnectionBadge" class="sj-badge">غير مضبوط</span>
+        </summary>
+        <div style="display:grid;gap:10px;margin-top:12px;">
+          <input id="ghOwnerInput" type="text" placeholder="اسم المالك (مثال: jabeurj011-ship-it)" />
+          <input id="ghRepoInput" type="text" placeholder="اسم المستودع (مثال: smart-judge)" />
+          <input id="ghBranchInput" type="text" placeholder="الفرع (مثال: main)" />
+          <input id="ghTokenInput" type="password" placeholder="GitHub Token (محلي على جهازك فقط للرفع)" />
+          <input id="ghPathInput" type="text" placeholder="مسار الملف (مثال: app.js أو js/app.js)" />
+          <input id="ghCommitMsgInput" type="text" placeholder="رسالة التحديث (اختياري)" />
+          <div class="sj-actions" style="flex-wrap:wrap;">
+            <button id="saveGhConfigBtn" type="button" class="sj-btn sj-btn-ghost">حفظ الإعدادات</button>
+            <button id="pullGhFileBtn" type="button" class="sj-btn sj-btn-ghost">⬇️ تنزيل الملف للفحص</button>
+            <button id="pushCleanCodeGhBtn" type="button" class="sj-btn sj-btn-primary">⬆️ رفع النسخة النظيفة إلى GitHub</button>
+          </div>
+          <div id="ghSyncStatusBox" class="sj-code-box sj-small-box">أدخل بيانات المستودع ومسار الملف للتنزيل المباشر أو رفع النسخة النظيفة بعد الفحص.</div>
+        </div>
+      </details>
+    </section>
+
     <section id="crossExamCard" class="sj-card hidden">
       <div class="sj-section-head">
         <h2>⚖️ محكمة التناقضات والاستجواب المتبادل</h2>
@@ -68,6 +91,7 @@
         <div class="sj-actions" style="margin:10px 0;flex-wrap:wrap;">
           <button id="copyCleanCodeBtn" type="button" class="sj-btn sj-btn-primary">نسخ الكود كاملاً</button>
           <button id="downloadCleanCodeBtn" type="button" class="sj-btn sj-btn-ghost">تنزيل الملف</button>
+          <button id="pushCleanCodeFromCardBtn" type="button" class="sj-btn sj-btn-ghost">⬆️ رفع إلى GitHub</button>
           <button id="rerunSandboxBtn" type="button" class="sj-btn sj-btn-ghost">🔄 إعادة الاختبار الصامت</button>
         </div>
         <pre id="cleanCodeOutput" class="sj-code-box" dir="ltr" style="text-align:left;overflow-x:auto;white-space:pre;"></pre>
@@ -109,11 +133,12 @@
     </section>
   </main>
 
-  <script src="./config.js?v=7"></script>
-  <script src="./smart-analyzer.js?v=7"></script>
-  <script src="./archive-sync.js?v=7"></script>
-  <script src="./sandbox-runner.js?v=7"></script>
-  <script src="./council-client.js?v=7"></script>
-  <script src="./app.js?v=7"></script>
+  <script src="./config.js?v=8"></script>
+  <script src="./smart-analyzer.js?v=8"></script>
+  <script src="./archive-sync.js?v=8"></script>
+  <script src="./sandbox-runner.js?v=8"></script>
+  <script src="./github-sync.js?v=8"></script>
+  <script src="./council-client.js?v=8"></script>
+  <script src="./app.js?v=8"></script>
 </body>
 </html>
