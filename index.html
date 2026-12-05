@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Judge v3.4 — ربط التنزيل والرفع مع GitHub</title>
-  <link rel="stylesheet" href="./style.css?v=8" />
+  <title>Smart Judge v3.5 — المشاركون في كل عملية</title>
+  <link rel="stylesheet" href="./style.css?v=9" />
 </head>
 <body>
   <header class="sj-header">
@@ -12,7 +12,7 @@
       <div>
         <h1>Smart Judge</h1>
         <p class="sj-sub">فحص متوازي + محكمة التناقضات + تشغيل صامت + مزامنة GitHub</p>
-        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.4 — ربط التنزيل والرفع مع GitHub</span>
+        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.5 — المشاركون في كل عملية</span>
       </div>
       <div class="sj-actions">
         <button id="syncBtn" type="button" class="sj-btn sj-btn-ghost">مزامنة سحابية</button>
@@ -28,6 +28,24 @@
         <span id="activeProvidersCount" class="sj-badge">0 مزود نشط</span>
       </div>
       <div id="providersBar" class="sj-providers-grid"></div>
+    </section>
+
+    <section id="processParticipantsCard" class="sj-card">
+      <div class="sj-section-head">
+        <h2>👥 المشاركون في كل عملية</h2>
+        <span id="participantsSummaryBadge" class="sj-badge">بانتظار عملية</span>
+      </div>
+      <div id="processParticipantsBody" style="display:grid;gap:10px;margin-top:8px;">
+        <div class="sj-code-box sj-small-box">
+          <strong>1. التحكيم الموحد:</strong> لم يُنفّذ بعد.
+        </div>
+        <div class="sj-code-box sj-small-box">
+          <strong>2. محكمة التناقضات:</strong> لم تُنفّذ بعد.
+        </div>
+        <div class="sj-code-box sj-small-box">
+          <strong>3. النسخة النظيفة والتشغيل الصامت:</strong> لم يُنفّذ بعد.
+        </div>
+      </div>
     </section>
 
     <section class="sj-card">
@@ -133,12 +151,12 @@
     </section>
   </main>
 
-  <script src="./config.js?v=8"></script>
-  <script src="./smart-analyzer.js?v=8"></script>
-  <script src="./archive-sync.js?v=8"></script>
-  <script src="./sandbox-runner.js?v=8"></script>
-  <script src="./github-sync.js?v=8"></script>
-  <script src="./council-client.js?v=8"></script>
-  <script src="./app.js?v=8"></script>
+  <script src="./config.js?v=9"></script>
+  <script src="./smart-analyzer.js?v=9"></script>
+  <script src="./archive-sync.js?v=9"></script>
+  <script src="./sandbox-runner.js?v=9"></script>
+  <script src="./github-sync.js?v=9"></script>
+  <script src="./council-client.js?v=9"></script>
+  <script src="./app.js?v=9"></script>
 </body>
 </html>
