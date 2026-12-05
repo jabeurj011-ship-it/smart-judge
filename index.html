@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Judge v3.1 — الفحص المتوازي ومحكمة التناقضات</title>
-  <link rel="stylesheet" href="./style.css?v=5" />
+  <title>Smart Judge v3.2 — النسخة النظيفة القابلة للنسخ</title>
+  <link rel="stylesheet" href="./style.css?v=6" />
 </head>
 <body>
   <header class="sj-header">
     <div class="sj-container sj-header-row">
       <div>
         <h1>Smart Judge</h1>
-        <p class="sj-sub">فحص متوازي عبر نماذج متعددة + محكمة التناقضات + وكيل الرسائل</p>
-        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.1 — التحديث السريع</span>
+        <p class="sj-sub">فحص متوازي عبر نماذج متعددة + محكمة التناقضات + إصلاح نظيف</p>
+        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.2 — النسخة النظيفة القابلة للنسخ</span>
       </div>
       <div class="sj-actions">
         <button id="syncBtn" type="button" class="sj-btn sj-btn-ghost">مزامنة سحابية</button>
@@ -55,9 +55,23 @@
       <div id="crossExamOutput" class="sj-code-box"></div>
     </section>
 
+    <section id="cleanCodeCard" class="sj-card hidden">
+      <details id="cleanCodeDetails">
+        <summary style="cursor:pointer;font-weight:700;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span>🛠️ النسخة الجديدة النظيفة والمصححة (اضغط للفتح والنسخ)</span>
+          <span id="cleanCodeFileBadge" class="sj-badge">جاهزة للنسخ</span>
+        </summary>
+        <div class="sj-actions" style="margin:10px 0;">
+          <button id="copyCleanCodeBtn" type="button" class="sj-btn sj-btn-primary">نسخ الكود كاملاً</button>
+          <button id="downloadCleanCodeBtn" type="button" class="sj-btn sj-btn-ghost">تنزيل الملف</button>
+        </div>
+        <pre id="cleanCodeOutput" class="sj-code-box" dir="ltr" style="text-align:left;overflow-x:auto;white-space:pre;"></pre>
+      </details>
+    </section>
+
     <section id="unifiedResultCard" class="sj-card hidden">
       <div class="sj-section-head">
-        <h2>النتيجة الموحدة والنسخة المصححة</h2>
+        <h2>التقرير الموحد والأخطاء المرصودة</h2>
         <button id="copyUnifiedBtn" type="button" class="sj-btn sj-btn-ghost">نسخ</button>
       </div>
       <div id="unifiedOutput" class="sj-code-box"></div>
@@ -90,10 +104,10 @@
     </section>
   </main>
 
-  <script src="./config.js?v=5"></script>
-  <script src="./smart-analyzer.js?v=5"></script>
-  <script src="./archive-sync.js?v=5"></script>
-  <script src="./council-client.js?v=5"></script>
-  <script src="./app.js?v=5"></script>
+  <script src="./config.js?v=6"></script>
+  <script src="./smart-analyzer.js?v=6"></script>
+  <script src="./archive-sync.js?v=6"></script>
+  <script src="./council-client.js?v=6"></script>
+  <script src="./app.js?v=6"></script>
 </body>
 </html>
