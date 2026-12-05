@@ -13,6 +13,7 @@
   const A = window.SmartAnalyzer || {};
   const C = window.CouncilClient || {};
   const S = window.SandboxRunner || null;
+  const GH = window.GitHubSync || null;
   const Arch = window.SmartJudgeArchive || null;
   const $ = (id) => document.getElementById(id);
 
@@ -115,11 +116,78 @@
     if (el) el.textContent = msg;
   }
 
+  function setGhStatus(msg) {
+    const el = $('ghSyncStatusBox');
+    if (el) el.textContent = msg;
+  }
+
   function saveState() {
     try {
       localStorage.setItem(SELECTED_KEY, JSON.stringify(state.selectedProviders));
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history.slice(0, 30)));
     } catch (_) {}
+  }
+
+  function refreshGhBadge() {
+    const badge = $('ghConnectionBadge');
+    if (!badge || !GH || typeof GH.loadConfig !== 'function') return;
+    const cfg = GH.loadConfig();
+    if (cfg.owner && cfg.repo && cfg.token) {
+      badge.textContent = `متصل للرفع (${cfg.repo})`;
+    } else if (cfg.owner && cfg.repo) {
+      badge.textContent = `قراءة فقط (${cfg.repo})`;
+    } else {
+      badge.textContent = 'غير مضبوط';
+    }
+  }
+
+  function initGhForm() {
+    if (!GH || typeof GH.loadConfig !== 'function') return;
+    const cfg = GH.loadConfig();
+    if ($('ghOwnerInput')) $('ghOwnerInput').value = cfg.owner || '';
+    if ($('ghRepoInput')) $('ghRepoInput').value = cfg.repo || '';
+    if ($('ghBranchInput')) $('ghBranchInput').value = cfg.branch || 'main';
+    if ($('ghTokenInput')) $('ghTokenInput').value = cfg.token || '';
+    refreshGhBadge();
+  }
+
+  function readGhFormConfig() {
+    const current = GH && typeof GH.loadConfig === 'function' ? GH.loadConfig() : {};
+    return {
+      owner: (($('ghOwnerInput') && $('ghOwnerInput').value) || current.owner || '').trim(),
+      repo: (($('ghRepoInput') && $('ghRepoInput').value) || current.repo || '').trim(),
+      branch: (($('ghBranchInput') && $('ghBranchInput').value) || current.branch || 'main').trim() || 'main',
+      token: (($('ghTokenInput') && $('ghTokenInput').value) || current.token || '').trim()
+    };
+  }
+
+  function setAttachedFile(fileName, text) {
+    state.attachedFileName = fileName;
+    state.attachedFileText = text;
+    state.attachedAnalysis =
+      typeof A.analyzeFileContent === 'function'
+        ? A.analyzeFileContent(fileName, text)
+        : { fileName, lineCount: text.split(/\r?\n/).length, findings: [] };
+
+    if ($('ghPathInput') && !$('ghPathInput').value.trim()) {
+      $('ghPathInput').value = fileName;
+    }
+
+    const chip = $('attachedFileBox');
+    if (chip) {
+      chip.classList.remove('hidden');
+      chip.innerHTML = `<span>${escapeHtml(fileName)} (${state.attachedAnalysis.lineCount} سطر)</span><button id="removeFileBtn" type="button" class="sj-btn sj-btn-ghost">إزالة</button>`;
+      const rmBtn = $('removeFileBtn');
+      if (rmBtn) {
+        rmBtn.addEventListener('click', () => {
+          state.attachedFileName = '';
+          state.attachedFileText = '';
+          state.attachedAnalysis = null;
+          if ($('fileInput')) $('fileInput').value = '';
+          chip.classList.add('hidden');
+        });
+      }
+    }
   }
 
   function getProvidersList() {
@@ -311,6 +379,42 @@
       .join('');
   }
 
+  async function handlePushCleanCode() {
+    if (!GH || typeof GH.pushFile !== 'function') {
+      setGhStatus('وحدة github-sync.js غير متوفرة.');
+      return;
+    }
+    if (!state.lastCleanCode) {
+      setGhStatus('لا توجد نسخة نظيفة جاهزة للرفع بعد. نفّذ الفحص أولاً.');
+      return;
+    }
+
+    const cfg = readGhFormConfig();
+    const rawPath =
+      (($('ghPathInput') && $('ghPathInput').value) || state.attachedFileName || state.lastCleanFileName || '').trim();
+    const commitMsg = (($('ghCommitMsgInput') && $('ghCommitMsgInput').value) || '').trim();
+
+    if (!rawPath) {
+      setGhStatus('أدخل مسار الملف المطلوب رفعه (مثال: app.js أو js/app.js).');
+      return;
+    }
+
+    setGhStatus(`⏳ جاري رفع النسخة النظيفة إلى ${cfg.owner}/${cfg.repo} (${cfg.branch}) عبر المسار ${rawPath}...`);
+    const res = await GH.pushFile({
+      path: rawPath,
+      content: state.lastCleanCode,
+      message: commitMsg || `Smart Judge v3.4: update ${rawPath}`,
+      customCfg: cfg
+    });
+
+    if (res.ok) {
+      setGhStatus(`✅ تم رفع الملف (${res.path}) بنجاح إلى فرع ${cfg.branch} (Commit: ${(res.commitSha || '').slice(0, 7)}).`);
+      setStatus(`تم رفع ${res.path} إلى GitHub بنجاح.`);
+    } else {
+      setGhStatus(`❌ فشل الرفع: ${res.error}`);
+    }
+  }
+
   function bindEvents() {
     if ($('providersBar')) {
       $('providersBar').addEventListener('click', (e) => {
@@ -334,28 +438,48 @@
         const file = e.target.files && e.target.files[0];
         if (!file) return;
         const text = await file.text();
-        state.attachedFileName = file.name;
-        state.attachedFileText = text;
-        state.attachedAnalysis =
-          typeof A.analyzeFileContent === 'function'
-            ? A.analyzeFileContent(file.name, text)
-            : { fileName: file.name, lineCount: text.split(/\r?\n/).length, findings: [] };
+        setAttachedFile(file.name, text);
+      });
+    }
 
-        const chip = $('attachedFileBox');
-        if (chip) {
-          chip.classList.remove('hidden');
-          chip.innerHTML = `<span>${escapeHtml(file.name)} (${state.attachedAnalysis.lineCount} سطر)</span><button id="removeFileBtn" type="button" class="sj-btn sj-btn-ghost">إزالة</button>`;
-          const rmBtn = $('removeFileBtn');
-          if (rmBtn) {
-            rmBtn.addEventListener('click', () => {
-              state.attachedFileName = '';
-              state.attachedFileText = '';
-              state.attachedAnalysis = null;
-              $('fileInput').value = '';
-              chip.classList.add('hidden');
-            });
-          }
+    if ($('saveGhConfigBtn')) {
+      $('saveGhConfigBtn').addEventListener('click', () => {
+        if (!GH || typeof GH.saveConfig !== 'function') return;
+        const saved = GH.saveConfig(readGhFormConfig());
+        refreshGhBadge();
+        setGhStatus(`💾 تم حفظ إعدادات GitHub (${saved.owner}/${saved.repo} @ ${saved.branch}) محلياً على جهازك.`);
+      });
+    }
+
+    if ($('pullGhFileBtn')) {
+      $('pullGhFileBtn').addEventListener('click', async () => {
+        if (!GH || typeof GH.pullFile !== 'function') return;
+        const cfg = readGhFormConfig();
+        const path = (($('ghPathInput') && $('ghPathInput').value) || '').trim();
+        if (!path) {
+          setGhStatus('أدخل مسار الملف المراد تنزيله من GitHub (مثال: index.html أو js/app.js).');
+          return;
         }
+        setGhStatus(`⏳ جاري تنزيل ${path} من ${cfg.owner}/${cfg.repo} (${cfg.branch})...`);
+        const res = await GH.pullFile(path, cfg);
+        if (res.ok) {
+          setAttachedFile(res.path, res.content);
+          setGhStatus(`✅ تم تنزيل ${res.path} (${res.content.split(/\r?\n/).length} سطر) وإرفاقه جاهزاً للفحص.`);
+          setStatus(`تم تنزيل ${res.path} من GitHub.`);
+        } else {
+          setGhStatus(`❌ تعذر التنزيل: ${res.error}`);
+        }
+      });
+    }
+
+    if ($('pushCleanCodeGhBtn')) {
+      $('pushCleanCodeGhBtn').addEventListener('click', handlePushCleanCode);
+    }
+
+    if ($('pushCleanCodeFromCardBtn')) {
+      $('pushCleanCodeFromCardBtn').addEventListener('click', async () => {
+        if ($('githubSyncDetails')) $('githubSyncDetails').open = true;
+        await handlePushCleanCode();
       });
     }
 
@@ -559,5 +683,6 @@
 
   renderProviders();
   renderHistory();
+  initGhForm();
   bindEvents();
 })();
