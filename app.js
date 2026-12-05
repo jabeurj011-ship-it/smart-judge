@@ -12,6 +12,7 @@
 
   const A = window.SmartAnalyzer || {};
   const C = window.CouncilClient || {};
+  const S = window.SandboxRunner || null;
   const Arch = window.SmartJudgeArchive || null;
   const $ = (id) => document.getElementById(id);
 
@@ -49,16 +50,21 @@
     if (obj.detailed_report && String(obj.detailed_report).trim()) {
       parts.push('التقرير:\n' + String(obj.detailed_report).trim());
     }
-    if (obj.clean_code && String(obj.clean_code).trim()) {
-      parts.push('الكود المصحح:\n' + String(obj.clean_code).trim());
-    }
     return parts.join('\n\n');
   }
 
   function formatModelText(raw) {
     if (!raw) return '';
     let text = String(raw).trim();
-    text = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+    const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    if (fenced && fenced[1]) {
+      text = fenced[1].trim();
+    } else {
+      const firstBrace = text.indexOf('{');
+      if (firstBrace > 0 && firstBrace < 120 && text.includes('"confirmed_errors"')) {
+        text = text.slice(firstBrace).trim();
+      }
+    }
 
     if (text.startsWith('{')) {
       try {
@@ -99,7 +105,9 @@
     history: safeReadJson(STORAGE_KEY, []),
     attachedFileName: '',
     attachedFileText: '',
-    attachedAnalysis: null
+    attachedAnalysis: null,
+    lastCleanCode: '',
+    lastCleanFileName: 'fixed-file.js'
   };
 
   function setStatus(msg) {
@@ -172,6 +180,71 @@
       lines.push(`⚖️ الحكم النهائي: ${crossExam.finalRuling}`);
     }
     out.textContent = lines.join('\n');
+  }
+
+  async function runSilentSandboxProof(code, fileName) {
+    const statusBadge = $('sandboxStatusBadge');
+    const reportBox = $('sandboxReportBox');
+    if (!statusBadge || !reportBox) return;
+
+    if (!S || typeof S.verifyCode !== 'function') {
+      statusBadge.textContent = 'المختبر غير متاح';
+      statusBadge.style.background = '';
+      statusBadge.style.color = '';
+      reportBox.textContent = 'تأكد من رفع ملف sandbox-runner.js في الجذر.';
+      return;
+    }
+
+    statusBadge.textContent = 'جاري الاختبار الصامت...';
+    statusBadge.style.background = '#fef3c7';
+    statusBadge.style.color = '#92400e';
+    reportBox.textContent = '⏳ جاري تشغيل الكود بصمت في بيئة معزولة للتأكد من خلوّه من الأخطاء...';
+
+    const proof = await S.verifyCode(code, fileName);
+
+    statusBadge.textContent = proof.badge;
+    if (proof.ok) {
+      statusBadge.style.background = '#dcfce7';
+      statusBadge.style.color = '#166534';
+    } else {
+      statusBadge.style.background = '#fee2e2';
+      statusBadge.style.color = '#991b1b';
+    }
+
+    const lines = [`${proof.ok ? '✅' : '❌'} ${proof.summary}`];
+    if (proof.errors && proof.errors.length) {
+      lines.push('\nالأخطاء المرصودة أثناء التشغيل:\n• ' + proof.errors.join('\n• '));
+    }
+    if (proof.warnings && proof.warnings.length) {
+      lines.push('\nملاحظات البيئة المعزولة:\n• ' + proof.warnings.join('\n• '));
+    }
+    reportBox.textContent = lines.join('\n');
+  }
+
+  async function renderCleanCode(cleanCode, fileName) {
+    const card = $('cleanCodeCard');
+    const out = $('cleanCodeOutput');
+    const badge = $('cleanCodeFileBadge');
+    const details = $('cleanCodeDetails');
+    if (!card || !out) return;
+
+    const trimmed = String(cleanCode || '').trim();
+    if (!trimmed) {
+      state.lastCleanCode = '';
+      card.classList.add('hidden');
+      return;
+    }
+
+    state.lastCleanCode = trimmed;
+    state.lastCleanFileName = fileName || 'fixed-code.js';
+    const lineCount = trimmed.split(/\r?\n/).length;
+
+    out.textContent = trimmed;
+    if (badge) badge.textContent = `${state.lastCleanFileName} (${lineCount} سطر)`;
+    if (details) details.open = false;
+    card.classList.remove('hidden');
+
+    await runSilentSandboxProof(trimmed, state.lastCleanFileName);
   }
 
   function normalizeHistoryItems(items) {
@@ -329,21 +402,30 @@
               })
             : { ok: false, error: 'CouncilClient غير متوفر', responses: [], crossExam: null };
 
+        const cleanCode = result.raw?.verdict?.clean_code || '';
+        renderCrossExam(result.crossExam);
+
         const unifiedText =
           result.unified ||
           (typeof A.synthesizeJudgeResponses === 'function' ? A.synthesizeJudgeResponses(result.responses) : '');
 
-        renderCrossExam(result.crossExam);
         if ($('unifiedResultCard')) $('unifiedResultCard').classList.remove('hidden');
         if ($('unifiedOutput')) $('unifiedOutput').textContent = unifiedText || result.error || '';
         renderResponses(result.responses);
 
+        if (cleanCode) {
+          setStatus('جاري اختبار النسخة النظيفة بالتشغيل الصامت...');
+          await renderCleanCode(cleanCode, state.attachedFileName || 'fixed-code.js');
+        } else {
+          await renderCleanCode('', '');
+        }
+
         if (result.ok) {
-          if (result.crossExam && result.crossExam.enabled) {
-            setStatus('اكتمل التحكيم الموحد ومحكمة التناقضات.');
-          } else {
-            setStatus('اكتمل التحكيم الموحد (لم يصل رد محكمة التناقضات — تأكد من نشر index-v2.ts على Supabase).');
-          }
+          setStatus(
+            cleanCode
+              ? 'اكتمل التحكيم ومحكمة التناقضات والإثبات بالتشغيل الصامت.'
+              : 'اكتمل التحكيم الموحد ومحكمة التناقضات.'
+          );
         } else {
           setStatus(`تنبيه: ${result.error}`);
         }
@@ -356,6 +438,38 @@
         state.history.unshift(entry);
         saveState();
         renderHistory();
+      });
+    }
+
+    if ($('rerunSandboxBtn')) {
+      $('rerunSandboxBtn').addEventListener('click', async () => {
+        if (!state.lastCleanCode) return;
+        await runSilentSandboxProof(state.lastCleanCode, state.lastCleanFileName);
+      });
+    }
+
+    if ($('copyCleanCodeBtn')) {
+      $('copyCleanCodeBtn').addEventListener('click', async () => {
+        if (!state.lastCleanCode) return;
+        try {
+          await navigator.clipboard.writeText(state.lastCleanCode);
+          setStatus('تم نسخ النسخة النظيفة بالكامل.');
+        } catch (_) {
+          setStatus('تعذر النسخ التلقائي — يمكنك التحديد والنسخ من داخل البطاقة.');
+        }
+      });
+    }
+
+    if ($('downloadCleanCodeBtn')) {
+      $('downloadCleanCodeBtn').addEventListener('click', () => {
+        if (!state.lastCleanCode) return;
+        const blob = new Blob([state.lastCleanCode], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = state.lastCleanFileName || 'fixed-code.js';
+        a.click();
+        URL.revokeObjectURL(url);
       });
     }
 
@@ -401,7 +515,7 @@
         if (!txt) return;
         try {
           await navigator.clipboard.writeText(txt);
-          setStatus('تم نسخ النتيجة الموحدة.');
+          setStatus('تم نسخ التقرير الموحد.');
         } catch (_) {}
       });
     }
@@ -425,7 +539,9 @@
         if ($('unifiedOutput')) $('unifiedOutput').textContent = '';
         if ($('unifiedResultCard')) $('unifiedResultCard').classList.add('hidden');
         if ($('crossExamCard')) $('crossExamCard').classList.add('hidden');
+        if ($('cleanCodeCard')) $('cleanCodeCard').classList.add('hidden');
         if ($('modelsOutputList')) $('modelsOutputList').innerHTML = '';
+        state.lastCleanCode = '';
         setStatus('تم بدء محادثة جديدة.');
       });
     }
