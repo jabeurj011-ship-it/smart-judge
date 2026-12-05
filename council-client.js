@@ -6,7 +6,27 @@
 
   function getEndpoints() {
     const cfg = window.SMART_JUDGE_CONFIG || window.APP_CONFIG || {};
-    const savedProxy = localStorage.getItem('smart_judge_proxy_url') || localStorage.getItem('council_proxy_url') || '';
+    const savedProxy =
+      localStorage.getItem('code_council_endpoint_v1') ||
+      localStorage.getItem('smart_judge_proxy_url') ||
+      localStorage.getItem('council_proxy_url') ||
+      '';
+
+    const proxyUrl = (
+      savedProxy ||
+      cfg.councilProxyUrl ||
+      cfg.DEFAULT_ENDPOINT ||
+      cfg.PROXY_URL ||
+      DEFAULT_PROXY_URL
+    ).trim();
+
+    let webhookUrl = (cfg.socialWebhookUrl || cfg.WEBHOOK_URL || '').trim();
+    if (!webhookUrl) {
+      webhookUrl = proxyUrl.includes('/council-proxy')
+        ? proxyUrl.replace('/council-proxy', '/social-webhook')
+        : DEFAULT_WEBHOOK_URL;
+    }
+
     const anonKey =
       cfg.supabaseAnonKey ||
       cfg.SUPABASE_ANON_KEY ||
@@ -14,11 +34,7 @@
       window.SUPABASE_ANON_KEY ||
       '';
 
-    return {
-      proxyUrl: cfg.councilProxyUrl || cfg.PROXY_URL || savedProxy || DEFAULT_PROXY_URL,
-      webhookUrl: cfg.socialWebhookUrl || cfg.WEBHOOK_URL || DEFAULT_WEBHOOK_URL,
-      anonKey
-    };
+    return { proxyUrl, webhookUrl, anonKey };
   }
 
   function buildHeaders(anonKey) {
