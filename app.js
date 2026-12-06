@@ -23,6 +23,7 @@
   const C = window.CouncilClient || {};
   const S = window.SandboxRunner || null;
   const GH = window.GitHubSync || null;
+  const PC = window.ProjectConnectors || null;
   const Arch = window.SmartJudgeArchive || null;
   const $ = (id) => document.getElementById(id);
 
@@ -174,6 +175,7 @@
     attachedImageName: '',
     attachedImageMime: '',
     attachedImageDataUrl: '',
+    cleanFilesMap: {}, // { [fileName]: { code, proof, approved } }
     lastCleanCode: '',
     lastCleanFileName: 'fixed-file.js',
     lastJudgeData: null,
@@ -218,7 +220,7 @@
   }
 
   function toggleTopDrawer(drawerId) {
-    const ids = ['providersDrawer', 'githubDrawer', 'webhookDrawer'];
+    const ids = ['providersDrawer', 'githubDrawer', 'connectorsDrawer', 'webhookDrawer'];
     ids.forEach((id) => {
       const el = $(id);
       if (!el) return;
@@ -397,25 +399,41 @@
     const selectedList = Array.isArray(state.selectedProviders) ? state.selectedProviders : [];
     const activeIds = new Set(members.filter((m) => m.ok).map((m) => String(m.id || m.provider || '').toLowerCase()));
 
+    const BACKEND_WIRED_KEYWORDS = [
+      'gemini', 'groq', 'gpt-oss', 'openrouter', 'cohere', 'cloudflare', 'deepseek', 'qwen'
+    ];
+
     const failedMembers = members
       .filter((m) => !m.ok)
       .map((m) => {
         const rawErr = String(m.error || '').trim();
         const reason =
           !rawErr || rawErr === 'لم يشارك'
-            ? 'لم يُرجِع رداً (تحقق من مفتاح API في Supabase Secrets أو المهلة)'
+            ? 'لم يُرجِع رداً ضمن المهلة أو ينقصه مفتاح في Supabase Secrets'
             : rawErr;
         return `${m.provider || 'نموذج'} ← ${reason}`;
       });
 
     selectedList.forEach((pid) => {
       const pObj = getProvidersList().find((x) => x.id === pid);
-      const label = pObj ? pObj.name : pid;
-      const alreadyListed = [...activeMembers, ...failedMembers.map((x) => x.toLowerCase())].some(
-        (txt) => txt.includes(String(label).toLowerCase()) || txt.includes(String(pid).toLowerCase())
+      const label = String(pObj ? pObj.name : pid);
+      const lowLabel = label.toLowerCase();
+      const lowPid = String(pid).toLowerCase();
+      const matchedActive = activeMembers.some(
+        (am) => am.toLowerCase().includes(lowPid) || am.toLowerCase().includes(lowLabel)
       );
-      if (!activeIds.has(String(pid).toLowerCase()) && !alreadyListed) {
-        failedMembers.push(`${label} ← لم يرد من الخادم (تحقق من تفعيله ومفتاحه في Supabase Secrets)`);
+      const alreadyFailed = failedMembers.some(
+        (fm) => fm.toLowerCase().includes(lowPid) || fm.toLowerCase().includes(lowLabel)
+      );
+      if (!matchedActive && !alreadyFailed) {
+        const isWiredInBackend = BACKEND_WIRED_KEYWORDS.some(
+          (kw) => lowPid.includes(kw) || lowLabel.includes(kw)
+        );
+        if (isWiredInBackend) {
+          failedMembers.push(`${label} ← لم يشارك في هذه الجولة (تحقق من المفتاح في Supabase Secrets أو المهلة)`);
+        } else {
+          failedMembers.push(`${label} ← غير مربوط في مسارات council-proxy الحالية في index.ts`);
+        }
       }
     });
 
@@ -768,33 +786,153 @@
     return proof;
   }
 
-  async function renderCleanCode(cleanCode, fileName) {
-    const card = $('cleanCodeCard');
+  function renderCleanFilesTabs() {
+    const tabsBar = $('cleanFilesTabsBar');
+    if (!tabsBar) return;
+    const names = Object.keys(state.cleanFilesMap || {});
+    if (names.length <= 1) {
+      tabsBar.classList.add('hidden');
+      tabsBar.innerHTML = '';
+      return;
+    }
+    tabsBar.classList.remove('hidden');
+    tabsBar.innerHTML = names
+      .map((fn) => {
+        const entry = state.cleanFilesMap[fn] || {};
+        const isSelected = fn === state.lastCleanFileName;
+        const icon = entry.approved ? '✅' : entry.proof ? '⛔' : '⏳';
+        return `<button type="button" data-clean-tab="${escapeHtml(fn)}" class="sj-provider-pill ${
+          isSelected ? 'active' : ''
+        }"><span>${icon} ${escapeHtml(fn)}</span></button>`;
+      })
+      .join('');
+  }
+
+  async function selectCleanFileTab(fileName) {
+    const entry = state.cleanFilesMap[fileName];
+    if (!entry) return;
+    state.lastCleanFileName = fileName;
+    state.lastCleanCode = entry.code;
+    state.lastSandboxProof = entry.proof || null;
+
     const out = $('cleanCodeOutput');
     const badge = $('cleanCodeFileBadge');
-    const details = $('cleanCodeDetails');
-    if (!card || !out) return null;
+    const statusBadge = $('sandboxStatusBadge');
+    const reportBox = $('sandboxReportBox');
 
-    const trimmed = String(cleanCode || '').trim();
-    if (!trimmed) {
+    if (out) out.textContent = entry.code;
+    const lineCount = String(entry.code || '').split(/
+?
+/).length;
+    if (badge) {
+      badge.textContent = entry.approved
+        ? `${fileName} (${lineCount} سطر) — معتمدة`
+        : `${fileName} (${lineCount} سطر) — مرفوضة`;
+    }
+
+    if (entry.proof) {
+      const approved = Boolean(entry.proof.ok);
+      applyCleanCodeGateButtons(approved);
+      if (statusBadge) {
+        statusBadge.textContent = approved ? `✅ معتمدة (${entry.proof.badge})` : `⛔ مرفوضة (${entry.proof.badge})`;
+        statusBadge.style.background = approved ? '#dcfce7' : '#fee2e2';
+        statusBadge.style.color = approved ? '#166534' : '#991b1b';
+      }
+      if (reportBox) {
+        const lines = [
+          approved
+            ? `✅ نجح التشغيل الصامت وتم اعتماد النسخة: ${entry.proof.summary}`
+            : `⛔ لم تُعتمد النسخة لأن التشغيل الصامت فشل: ${entry.proof.summary}`
+        ];
+        if (entry.proof.errors && entry.proof.errors.length) {
+          lines.push('
+الأخطاء التي منعت الاعتماد:
+• ' + entry.proof.errors.join('
+• '));
+        }
+        reportBox.textContent = lines.join('
+');
+      }
+    } else {
+      applyCleanCodeGateButtons(false);
+    }
+
+    if ($('ghPathInput')) {
+      $('ghPathInput').value = fileName;
+    }
+
+    renderCleanFilesTabs();
+    renderProcessParticipants();
+  }
+
+  async function processCleanFilesBatch(verdictObj, attachedFiles, fallbackFileName) {
+    const card = $('cleanCodeCard');
+    const details = $('cleanCodeDetails');
+    const rawSingle = String(verdictObj?.clean_code || '').trim();
+    const rawMap =
+      verdictObj?.clean_codes && typeof verdictObj.clean_codes === 'object'
+        ? verdictObj.clean_codes
+        : {};
+
+    const entries = {};
+    for (const [k, v] of Object.entries(rawMap)) {
+      const codeStr = String(v || '').trim();
+      if (codeStr && codeStr.length > 15) {
+        entries[String(k)] = { code: codeStr, proof: null, approved: false };
+      }
+    }
+
+    if (!Object.keys(entries).length && rawSingle) {
+      const targetName = fallbackFileName || (attachedFiles[0] && attachedFiles[0].name) || 'fixed-code.js';
+      entries[targetName] = { code: rawSingle, proof: null, approved: false };
+    }
+
+    const fileNames = Object.keys(entries);
+    if (!fileNames.length) {
+      state.cleanFilesMap = {};
       state.lastCleanCode = '';
       state.lastSandboxProof = null;
       applyCleanCodeGateButtons(false);
-      card.classList.add('hidden');
+      if (card) card.classList.add('hidden');
+      renderCleanFilesTabs();
       renderProcessParticipants();
       return null;
     }
 
-    state.lastCleanCode = trimmed;
-    state.lastCleanFileName = fileName || 'fixed-code.js';
-    const lineCount = trimmed.split(/\r?\n/).length;
-
-    out.textContent = trimmed;
-    if (badge) badge.textContent = `${state.lastCleanFileName} (${lineCount} سطر) — قيد الفحص`;
+    state.cleanFilesMap = entries;
+    if (card) card.classList.remove('hidden');
     if (details) details.open = true;
-    card.classList.remove('hidden');
 
-    return await runSilentSandboxProof(trimmed, state.lastCleanFileName);
+    // Run silent sandbox verification in background for ALL extracted files
+    let passedCount = 0;
+    for (const fn of fileNames) {
+      const codeStr = state.cleanFilesMap[fn].code;
+      const proof = S && typeof S.verifyCode === 'function'
+        ? await S.verifyCode(codeStr, fn)
+        : { ok: false, badge: 'المختبر غير متاح', summary: 'sandbox-runner.js غير متوفر', errors: [] };
+      const approved = Boolean(proof && proof.ok);
+      if (approved) passedCount++;
+      state.cleanFilesMap[fn] = {
+        code: codeStr,
+        proof,
+        approved
+      };
+    }
+
+    const primaryName = fileNames[0];
+    await selectCleanFileTab(primaryName);
+    return {
+      total: fileNames.length,
+      passed: passedCount,
+      primaryProof: state.cleanFilesMap[primaryName]?.proof || null
+    };
+  }
+
+  async function renderCleanCode(cleanCode, fileName) {
+    if (!String(cleanCode || '').trim()) {
+      return await processCleanFilesBatch({ clean_code: '', clean_codes: {} }, [], fileName);
+    }
+    return await processCleanFilesBatch({ clean_code: cleanCode }, [], fileName);
   }
 
   /* Sidebar + Dedicated Archive Page Rendering */
@@ -1367,6 +1505,33 @@
     setStatus('جاهز لمحادثة أو فحص جديد.');
   }
 
+
+  function setConnectorsStatus(msg) {
+    const el = $('connectorsStatusBox');
+    if (el) el.textContent = msg;
+  }
+
+  function initConnectorsForm() {
+    if (!PC || typeof PC.loadConfig !== 'function') return;
+    const cfg = PC.loadConfig();
+    if ($('ghFolderPrefixInput')) $('ghFolderPrefixInput').value = cfg.ghFolderPrefix || '';
+    if ($('sbUrlInput')) $('sbUrlInput').value = cfg.sbUrl || '';
+    if ($('sbAnonKeyInput')) $('sbAnonKeyInput').value = cfg.sbAnonKey || '';
+    if ($('sbBucketInput')) $('sbBucketInput').value = cfg.sbBucket || '';
+    if ($('sbTablesInput')) $('sbTablesInput').value = cfg.sbTables || 'auto_rules,inbox_messages';
+  }
+
+  function readConnectorsFormConfig() {
+    const current = PC && typeof PC.loadConfig === 'function' ? PC.loadConfig() : {};
+    return {
+      ghFolderPrefix: (($('ghFolderPrefixInput') && $('ghFolderPrefixInput').value) || current.ghFolderPrefix || '').trim(),
+      sbUrl: (($('sbUrlInput') && $('sbUrlInput').value) || current.sbUrl || '').trim(),
+      sbAnonKey: (($('sbAnonKeyInput') && $('sbAnonKeyInput').value) || current.sbAnonKey || '').trim(),
+      sbBucket: (($('sbBucketInput') && $('sbBucketInput').value) || current.sbBucket || '').trim(),
+      sbTables: (($('sbTablesInput') && $('sbTablesInput').value) || current.sbTables || '').trim()
+    };
+  }
+
   function bindEvents() {
     /* Sidebar & Navigation */
     if ($('openSidebarBtn')) {
@@ -1446,7 +1611,88 @@
           state.selectedProviders.push(pid);
         }
         saveState();
-        renderProviders();
+      
+    if ($('cleanFilesTabsBar')) {
+      $('cleanFilesTabsBar').addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-clean-tab]');
+        if (!btn) return;
+        const fn = btn.getAttribute('data-clean-tab') || '';
+        if (fn) await selectCleanFileTab(fn);
+      });
+    }
+
+
+    if ($('openConnectorsDrawerBtn')) {
+      $('openConnectorsDrawerBtn').addEventListener('click', () => toggleTopDrawer('connectorsDrawer'));
+    }
+
+    if ($('saveConnectorsBtn')) {
+      $('saveConnectorsBtn').addEventListener('click', () => {
+        if (!PC || typeof PC.saveConfig !== 'function') return;
+        PC.saveConfig(readConnectorsFormConfig());
+        setConnectorsStatus('💾 تم حفظ إعدادات صلاحيات مصادر المشروع محلياً على جهازك.');
+      });
+    }
+
+    if ($('pullFullRepoBtn')) {
+      $('pullFullRepoBtn').addEventListener('click', async () => {
+        if (!PC || typeof PC.pullRepoTreeFromGitHub !== 'function') return;
+        const ghCfg = readGhFormConfig();
+        const connCfg = PC.saveConfig(readConnectorsFormConfig());
+        setConnectorsStatus('⏳ جاري سحب ملفات المشروع من GitHub...');
+        const res = await PC.pullRepoTreeFromGitHub(ghCfg, connCfg.ghFolderPrefix);
+        if (res.ok && Array.isArray(res.files)) {
+          res.files.forEach((f) => addAttachedFile(f.name, f.content));
+          setConnectorsStatus(`✅ تم سحب ${res.files.length} ملف من ${res.source} وإضافتها إلى الجلسة.`);
+          setStatus(`تم سحب ${res.files.length} ملف من GitHub جاهزة للفحص.`);
+        } else {
+          setConnectorsStatus(`❌ ${res.error || 'تعذر سحب الملفات.'}`);
+        }
+      });
+    }
+
+    if ($('pullExternalSourceBtn')) {
+      $('pullExternalSourceBtn').addEventListener('click', async () => {
+        if (!PC || typeof PC.pullFromExternalUrlOrJson !== 'function') return;
+        const urlVal = (($('extArchiveUrlInput') && $('extArchiveUrlInput').value) || '').trim();
+        const keyVal = (($('extAuthHeaderInput') && $('extAuthHeaderInput').value) || '').trim();
+        setConnectorsStatus('⏳ جاري سحب الأرشيف / البيانات من المصدر الخارجي...');
+        const res = await PC.pullFromExternalUrlOrJson(
+          urlVal,
+          keyVal ? 'Authorization' : '',
+          keyVal ? `Bearer ${keyVal}` : ''
+        );
+        if (res.ok && Array.isArray(res.files)) {
+          res.files.forEach((f) => addAttachedFile(f.name, f.content));
+          setConnectorsStatus(`✅ تم سحب ${res.files.length} ملف من المصدر الخارجي وإضافته للجلسة.`);
+          setStatus(`تم سحب بيانات الأرشيف الخارجي (${res.files.length} ملف).`);
+        } else {
+          setConnectorsStatus(`❌ ${res.error || 'تعذر سحب المصدر الخارجي.'}`);
+        }
+      });
+    }
+
+    if ($('pullSupabaseProjectBtn')) {
+      $('pullSupabaseProjectBtn').addEventListener('click', async () => {
+        if (!PC || typeof PC.pullFromSupabaseConnector !== 'function') return;
+        const connCfg = PC.saveConfig(readConnectorsFormConfig());
+        setConnectorsStatus('⏳ جاري قراءة ملفات وبيانات المشروع من Supabase...');
+        const res = await PC.pullFromSupabaseConnector(connCfg);
+        if (res.ok) {
+          (res.files || []).forEach((f) => addAttachedFile(f.name, f.content));
+          const infoText = [
+            `✅ تم الاتصال بـ ${res.source} وسحب ${(res.files || []).length} عنصر/ملف.`,
+            res.schemaNote ? `\nملخص البنية:\n${res.schemaNote}` : ''
+          ].join('');
+          setConnectorsStatus(infoText);
+          setStatus(`تم سحب بيانات وملفات المشروع من Supabase (${(res.files || []).length} ملف).`);
+        } else {
+          setConnectorsStatus(`❌ ${res.error || 'تعذر الوصول إلى Supabase.'}`);
+        }
+      });
+    }
+
+  renderProviders();
       });
     }
 
@@ -1470,6 +1716,17 @@
         const filesList = Array.from(e.target.files || []);
         if (!filesList.length) return;
         for (const file of filesList.slice(0, 25)) {
+          if (String(file.name || '').toLowerCase().endsWith('.zip') && PC && typeof PC.parseZipArchiveFiles === 'function') {
+            try {
+              const buf = await file.arrayBuffer();
+              const extracted = PC.parseZipArchiveFiles(buf);
+              if (extracted.length) {
+                extracted.forEach((ef) => addAttachedFile(ef.name, ef.content));
+                setConnectorsStatus(`✅ تم فك أرشيف ${file.name} وإضافة ${extracted.length} ملف.`);
+                continue;
+              }
+            } catch (_) {}
+          }
           const text = await file.text();
           addAttachedFile(file.name, text);
         }
@@ -1622,9 +1879,18 @@
         renderProcessParticipants();
 
         const targetFileName = state.attachedFileName || 'fixed-code.js';
-        if (cleanCode) {
-          setStatus('جاري اختبار النسخة النظيفة بالتشغيل الصامت...');
-          let proof = await renderCleanCode(cleanCode, targetFileName);
+        const hasAnyClean =
+          Boolean(String(cleanCode || '').trim()) ||
+          (result.raw?.verdict?.clean_codes && Object.keys(result.raw.verdict.clean_codes).length > 0);
+
+        if (hasAnyClean) {
+          setStatus('جاري توليد النسخ النظيفة وتشغيل الفحص الصامت في الخلفية لجميع الملفات...');
+          const batchSummary = await processCleanFilesBatch(
+            result.raw?.verdict || {},
+            attachedFiles,
+            targetFileName
+          );
+          let proof = batchSummary ? batchSummary.primaryProof : null;
 
           if (proof && !proof.ok) {
             const repairedCode = await attemptAutoRepairCleanCode(
@@ -1883,5 +2149,6 @@
   renderProcessParticipants();
   applyCleanCodeGateButtons(false);
   initGhForm();
+  initConnectorsForm();
   bindEvents();
 })();
