@@ -3,22 +3,20 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>Smart Judge v4.3 — مجلس التدقيق الذكي</title>
-  <link rel="stylesheet" href="./style.css?v=17" />
+  <title>Smart Judge v4.4 — مجلس التدقيق الذكي</title>
+  <link rel="stylesheet" href="./style.css?v=18" />
 </head>
 <body>
-  <!-- Sidebar Drawer Backdrop (Mobile) -->
   <div id="sidebarBackdrop" class="sj-backdrop hidden"></div>
 
   <div class="sj-app-shell">
-    <!-- Collapsible Gemini/ChatGPT-style Sidebar -->
     <aside id="appSidebar" class="sj-sidebar" aria-label="القائمة الجانبية والأرشيف">
       <div class="sj-sidebar-top">
         <div class="sj-brand-row">
           <div class="sj-brand-logo">⚖️</div>
           <div class="sj-brand-meta">
             <strong>Smart Judge</strong>
-            <span>v4.3 Pro Council</span>
+            <span>v4.4 Pro Council</span>
           </div>
           <button id="closeSidebarBtn" type="button" class="sj-icon-btn sj-mobile-only" title="إغلاق القائمة">✕</button>
         </div>
@@ -34,7 +32,6 @@
         </div>
       </div>
 
-      <!-- View Switcher Tabs inside Sidebar -->
       <nav class="sj-sidebar-nav" aria-label="التنقل الرئيسي">
         <button type="button" data-nav-view="workspace" class="sj-nav-item active">
           <span>💬</span>
@@ -47,7 +44,6 @@
         </button>
       </nav>
 
-      <!-- Notebooks / Projects Section (Gemini-style) -->
       <div class="sj-sidebar-section">
         <div class="sj-sidebar-section-head">
           <span>دفاتر المشاريع</span>
@@ -60,7 +56,6 @@
         <div id="sidebarFoldersList" class="sj-folders-list"></div>
       </div>
 
-      <!-- Recent & Pinned Conversations (ChatGPT-style) -->
       <div class="sj-sidebar-section sj-sidebar-scroll">
         <div class="sj-sidebar-section-head">
           <span>المحادثات المؤرشفة</span>
@@ -77,19 +72,21 @@
       </div>
     </aside>
 
-    <!-- Main Workspace Area -->
     <div class="sj-main-shell">
-      <!-- Clean Top Header Bar -->
       <header class="sj-topbar">
         <div class="sj-topbar-right">
           <button id="openSidebarBtn" type="button" class="sj-icon-btn" title="فتح القائمة الجانبية">☰</button>
           <div class="sj-topbar-title">
             <span id="currentViewTitle">Smart Judge</span>
-            <span id="appVersionBadge" class="sj-version-tag">v4.3</span>
+            <span id="appVersionBadge" class="sj-version-tag">v4.4</span>
           </div>
         </div>
 
         <div class="sj-topbar-left">
+          <button id="openFloatingResultBtn" type="button" class="sj-chip-btn" title="فتح النتيجة في نافذة عائمة">
+            <span>🪟</span>
+            <span class="sj-hide-xs">نافذة النتيجة</span>
+          </button>
           <button id="openProvidersDrawerBtn" type="button" class="sj-chip-btn">
             <span class="sj-dot-live"></span>
             <span id="activeProvidersCount">0 مزود</span>
@@ -110,9 +107,7 @@
         </div>
       </header>
 
-      <!-- Collapsible Tool Drawers (Hidden by default for clean UI) -->
       <div id="topDrawersContainer" class="sj-drawers-wrap">
-        <!-- Providers Drawer -->
         <section id="providersDrawer" class="sj-drawer-panel hidden">
           <div class="sj-drawer-head">
             <h3>المزودون والنماذج النشطة في المجلس</h3>
@@ -121,7 +116,6 @@
           <div id="providersBar" class="sj-providers-grid"></div>
         </section>
 
-        <!-- GitHub Sync Drawer -->
         <section id="githubDrawer" class="sj-drawer-panel hidden">
           <div class="sj-drawer-head">
             <h3>🐙 مزامنة الملفات مع GitHub</h3>
@@ -143,7 +137,6 @@
           <div id="ghSyncStatusBox" class="sj-mini-note">يُشترط اجتياز التشغيل الصامت قبل رفع أي ملف إلى GitHub.</div>
         </section>
 
-        <!-- Project Connectors & Access Permissions Drawer -->
         <section id="connectorsDrawer" class="sj-drawer-panel hidden">
           <div class="sj-drawer-head">
             <h3>🔗 منح Smart Judge صلاحية الوصول لملفات وبيانات المشروع</h3>
@@ -168,7 +161,6 @@
           <div id="connectorsStatusBox" class="sj-mini-note">لم يتم سحب مصادر مشروع إضافية بعد.</div>
         </section>
 
-        <!-- Webhook Test Drawer -->
         <section id="webhookDrawer" class="sj-drawer-panel hidden">
           <div class="sj-drawer-head">
             <h3>✉️ اختبار وكيل البريد والرسائل (social-webhook)</h3>
@@ -185,10 +177,8 @@
         </section>
       </div>
 
-      <!-- VIEW 1: WORKSPACE (ChatGPT / Gemini Conversation Stream + Bottom Composer) -->
       <main id="workspaceView" class="sj-workspace">
         <div id="conversationStream" class="sj-stream">
-          <!-- Welcome Hero when empty -->
           <div id="emptyHeroBox" class="sj-hero">
             <div class="sj-hero-icon">⚖️</div>
             <h1>مرحباً بك في Smart Judge</h1>
@@ -199,13 +189,11 @@
             </div>
           </div>
 
-          <!-- Status & Thinking Progress Strip -->
           <div id="statusStrip" class="sj-status-strip">
             <span id="statusText">جاهز للفحص والمحادثة.</span>
             <span id="thinkingTimerBadge" class="sj-timer-pill">⏱️ 0.0ث</span>
           </div>
 
-          <!-- Process Participants & Incomplete Members Command Card -->
           <section id="processParticipantsCard" class="sj-card sj-compact-card">
             <details id="participantsDetails" open>
               <summary class="sj-card-summary">
@@ -225,7 +213,6 @@
             </details>
           </section>
 
-          <!-- Cross-Exam Court Card -->
           <section id="crossExamCard" class="sj-card hidden">
             <div class="sj-card-head">
               <h2>⚖️ محكمة التناقضات والاستجواب المتبادل</h2>
@@ -234,7 +221,6 @@
             <div id="crossExamOutput" class="sj-prose-box"></div>
           </section>
 
-          <!-- Clean Code + Strict Sandbox Gate Card -->
           <section id="cleanCodeCard" class="sj-card hidden">
             <details id="cleanCodeDetails" open>
               <summary class="sj-card-summary">
@@ -256,7 +242,6 @@
             </details>
           </section>
 
-          <!-- Unified Result / Chat Bubble -->
           <section id="unifiedResultCard" class="sj-card sj-assistant-bubble hidden">
             <div class="sj-card-head">
               <h2 id="unifiedResultTitle">✨ النتيجة الموحدة</h2>
@@ -265,7 +250,6 @@
             <div id="unifiedOutput" class="sj-prose-box"></div>
           </section>
 
-          <!-- Individual Models Accordion -->
           <section id="modelsSectionCard" class="sj-card hidden">
             <details id="modelsDetails">
               <summary class="sj-card-summary">
@@ -277,8 +261,7 @@
           </section>
         </div>
 
-        <!-- Sticky Bottom Prompt Composer (ChatGPT / Gemini style) -->
-        <div class="sj-composer-wrap">
+        <div id="workspaceComposerWrap" class="sj-composer-wrap">
           <div class="sj-composer-box">
             <div id="attachedFileBox" class="sj-attachments-strip hidden"></div>
             <div id="attachedImageBox" class="sj-attachments-strip hidden"></div>
@@ -316,7 +299,6 @@
         </div>
       </main>
 
-      <!-- VIEW 2: DEDICATED CONVERSATIONS ARCHIVE PAGE -->
       <section id="archivePageView" class="sj-archive-page hidden" aria-label="صفحة أرشيف المحادثات">
         <div class="sj-archive-header">
           <div>
@@ -342,13 +324,31 @@
     </div>
   </div>
 
-  <script src="./config.js?v=17"></script>
-  <script src="./smart-analyzer.js?v=17"></script>
-  <script src="./archive-sync.js?v=17"></script>
-  <script src="./sandbox-runner.js?v=17"></script>
-  <script src="./github-sync.js?v=17"></script>
-  <script src="./project-connectors.js?v=17"></script>
-  <script src="./council-client.js?v=17"></script>
-  <script src="./app.js?v=17"></script>
+  <!-- Full-Screen Floating Result Modal -->
+  <div id="floatingResultModal" class="sj-floating-modal hidden" role="dialog" aria-modal="true" aria-label="نافذة النتيجة الكاملة">
+    <div class="sj-floating-modal-card">
+      <div class="sj-floating-modal-head">
+        <div>
+          <strong id="floatingModalTitle">✨ نتيجة التحكيم والنسخ النظيفة</strong>
+          <div id="floatingModalSub" class="sj-archive-card-meta">عرض بملء الشاشة مع إخفاء صندوق المحادثات</div>
+        </div>
+        <div class="sj-btn-row">
+          <button id="toggleComposerInsideModalBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">⌨️ إظهار صندوق الإدخال</button>
+          <button id="closeFloatingResultBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">✕ إغلاق</button>
+        </div>
+      </div>
+
+      <div id="floatingModalBody" class="sj-floating-modal-body"></div>
+    </div>
+  </div>
+
+  <script src="./config.js?v=18"></script>
+  <script src="./smart-analyzer.js?v=18"></script>
+  <script src="./archive-sync.js?v=18"></script>
+  <script src="./sandbox-runner.js?v=18"></script>
+  <script src="./github-sync.js?v=18"></script>
+  <script src="./project-connectors.js?v=18"></script>
+  <script src="./council-client.js?v=18"></script>
+  <script src="./app.js?v=18"></script>
 </body>
 </html>
