@@ -188,6 +188,87 @@
     lastThinkingDurationMs: 0
   };
 
+  function setComposerVisible(visible) {
+    const wrap = $('workspaceComposerWrap');
+    const toggleBtn = $('toggleComposerInsideModalBtn');
+    if (wrap) wrap.classList.toggle('hidden', !visible);
+    if (toggleBtn) {
+      toggleBtn.textContent = visible ? '🙈 إخفاء صندوق الإدخال' : '⌨️ إظهار صندوق الإدخال';
+    }
+  }
+
+  function syncFloatingModalContent() {
+    const body = $('floatingModalBody');
+    const titleEl = $('floatingModalTitle');
+    if (!body) return;
+
+    const unifiedTxt = (($('unifiedOutput') && $('unifiedOutput').textContent) || '').trim();
+    const titleTxt = (($('unifiedResultTitle') && $('unifiedResultTitle').textContent) || '✨ النتيجة الكاملة').trim();
+    if (titleEl) titleEl.textContent = titleTxt;
+
+    const cleanEntries = Object.entries(state.cleanFilesMap || {});
+    const cleanHtml = cleanEntries.length
+      ? `
+        <div class="sj-card">
+          <div class="sj-card-head">
+            <h2>🛠️ النسخ النظيفة والتشغيل الصامت (${cleanEntries.length} ملف)</h2>
+            <span class="sj-badge">${escapeHtml(state.lastCleanFileName)}</span>
+          </div>
+          <div class="sj-chip-wrap" style="margin:8px 0;">
+            ${cleanEntries
+              .map(([fn, info]) => {
+                const icon = info.approved ? '✅' : info.proof ? '⛔' : '⏳';
+                return `<span class="sj-badge">${icon} ${escapeHtml(fn)} (${
+                  info.approved ? 'معتمدة' : 'مرفوضة'
+                })</span>`;
+              })
+              .join(' ')}
+          </div>
+          ${
+            state.lastCleanCode
+              ? `<pre class="sj-code-pre" dir="ltr">${escapeHtml(state.lastCleanCode)}</pre>`
+              : ''
+          }
+        </div>
+      `
+      : '';
+
+    const unifiedHtml = unifiedTxt
+      ? `
+        <div class="sj-card sj-assistant-bubble">
+          <div class="sj-card-head">
+            <h2>${escapeHtml(titleTxt)}</h2>
+          </div>
+          <div class="sj-prose-box">${escapeHtml(unifiedTxt)}</div>
+        </div>
+      `
+      : '';
+
+    const participantsHtml = `
+      <div class="sj-card">
+        <div class="sj-card-head"><h2>👥 ملخص المشاركين والتنفيذ</h2></div>
+        <div class="sj-prose-box">${escapeHtml(
+          ($('processParticipantsBody') && $('processParticipantsBody').innerText) || 'لا توجد بيانات'
+        )}</div>
+      </div>
+    `;
+
+    body.innerHTML = `${cleanHtml}${unifiedHtml}${participantsHtml}`;
+  }
+
+  function openFloatingResultModal(hideComposer = true) {
+    syncFloatingModalContent();
+    const modal = $('floatingResultModal');
+    if (modal) modal.classList.remove('hidden');
+    if (hideComposer) setComposerVisible(false);
+  }
+
+  function closeFloatingResultModal(restoreComposer = true) {
+    const modal = $('floatingResultModal');
+    if (modal) modal.classList.add('hidden');
+    if (restoreComposer) setComposerVisible(true);
+  }
+
   function setSidebarOpen(open) {
     const sb = $('appSidebar');
     const bd = $('sidebarBackdrop');
@@ -1120,6 +1201,7 @@
     if ($('unifiedResultTitle')) $('unifiedResultTitle').textContent = `🗂️ ${item.title}`;
     if ($('unifiedOutput')) $('unifiedOutput').textContent = item.summary || item.title || '';
     renderSidebarHistory();
+    openFloatingResultModal(true);
     setStatus(`تم فتح "${item.title}" من الأرشيف.`);
   }
 
@@ -1232,6 +1314,8 @@
       summary: replyText,
       folder: 'أسئلة ومحادثات'
     });
+
+    openFloatingResultModal(true);
   }
 
   async function attemptAutoRepairCleanCode(failedCode, fileName, sandboxErrors, basePrompt, attachedFiles) {
@@ -1450,6 +1534,8 @@
     } else {
       setStatus('تم استخراج خلاصة الإجماع من الأعضاء المشاركين.');
     }
+
+    openFloatingResultModal(true);
   }
 
   async function handlePushCleanCode() {
@@ -1481,7 +1567,7 @@
     const res = await GH.pushFile({
       path: rawPath,
       content: state.lastCleanCode,
-      message: commitMsg || `Smart Judge v4.3: verified update ${rawPath}`,
+      message: commitMsg || `Smart Judge v4.4: verified update ${rawPath}`,
       customCfg: cfg
     });
 
@@ -1500,6 +1586,7 @@
   }
 
   function resetCurrentWorkspace() {
+    closeFloatingResultModal(true);
     stopThinkingTimer(false);
     if ($('promptInput')) $('promptInput').value = '';
     if ($('unifiedOutput')) $('unifiedOutput').textContent = '';
@@ -1525,6 +1612,20 @@
   }
 
   function bindEvents() {
+    if ($('openFloatingResultBtn')) {
+      $('openFloatingResultBtn').addEventListener('click', () => openFloatingResultModal(true));
+    }
+    if ($('closeFloatingResultBtn')) {
+      $('closeFloatingResultBtn').addEventListener('click', () => closeFloatingResultModal(true));
+    }
+    if ($('toggleComposerInsideModalBtn')) {
+      $('toggleComposerInsideModalBtn').addEventListener('click', () => {
+        const wrap = $('workspaceComposerWrap');
+        const currentlyHidden = wrap ? wrap.classList.contains('hidden') : false;
+        setComposerVisible(currentlyHidden);
+      });
+    }
+
     if ($('openSidebarBtn')) {
       $('openSidebarBtn').addEventListener('click', () => setSidebarOpen(true));
     }
@@ -1909,6 +2010,8 @@
           title: fallbackTitle.slice(0, 60),
           summary: unifiedText
         });
+
+        openFloatingResultModal(true);
       });
     }
 
@@ -1921,6 +2024,7 @@
             ? '✅ نجح إعادة الاختبار الصامت وتم اعتماد النسخة.'
             : '⛔ ما زالت النسخة مرفوضة لعدم نجاح التشغيل الصامت.'
         );
+        syncFloatingModalContent();
       });
     }
 
