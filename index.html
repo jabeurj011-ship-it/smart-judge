@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Judge v3.7 — أرشفة الحوارات والمشاريع والدفاتر</title>
-  <link rel="stylesheet" href="./style.css?v=11" />
+  <title>Smart Judge v3.8 — بوابة التشغيل الصامت الصارمة والإصلاح التلقائي</title>
+  <link rel="stylesheet" href="./style.css?v=12" />
 </head>
 <body>
   <header class="sj-header">
     <div class="sj-container sj-header-row">
       <div>
         <h1>Smart Judge</h1>
-        <p class="sj-sub">فحص متوازي + محكمة التناقضات + تشغيل صامت + مزامنة GitHub + أرشفة منظمة</p>
-        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.7 — أرشفة الحوارات بالدفاتر والوسوم</span>
+        <p class="sj-sub">فحص متوازي + محكمة التناقضات + بوابة تشغيل صامت + إصلاح تلقائي + GitHub</p>
+        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.8 — بوابة التشغيل الصامت الصارمة والإصلاح التلقائي</span>
       </div>
       <div class="sj-actions">
         <button id="syncBtn" type="button" class="sj-btn sj-btn-ghost">مزامنة سحابية</button>
@@ -37,10 +37,10 @@
       </div>
       <div id="processParticipantsBody" style="display:grid;gap:10px;margin-top:8px;">
         <div class="sj-code-box sj-small-box">
-          <strong>1. التحكيم الموحد:</strong> لم يُنفّذ بعد.
+          <strong>1. التحكيم / المحادثة:</strong> لم يُنفّذ بعد.
         </div>
         <div class="sj-code-box sj-small-box">
-          <strong>2. محكمة التناقضات:</strong> لم تُنفّذ بعد.
+          <strong>2. محكمة التناقضات:</strong> لم يُنفّذ بعد.
         </div>
         <div class="sj-code-box sj-small-box">
           <strong>3. النسخة النظيفة والتشغيل الصامت:</strong> لم يُنفّذ بعد.
@@ -91,7 +91,7 @@
             <button id="pullGhFileBtn" type="button" class="sj-btn sj-btn-ghost">⬇️ تنزيل الملف للفحص</button>
             <button id="pushCleanCodeGhBtn" type="button" class="sj-btn sj-btn-primary">⬆️ رفع النسخة النظيفة إلى GitHub</button>
           </div>
-          <div id="ghSyncStatusBox" class="sj-code-box sj-small-box">أدخل بيانات المستودع ومسار الملف للتنزيل المباشر أو رفع النسخة النظيفة بعد الفحص.</div>
+          <div id="ghSyncStatusBox" class="sj-code-box sj-small-box">أدخل بيانات المستودع ومسار الملف للتنزيل المباشر أو رفع النسخة النظيفة بعد الفحص (يُشترط نجاح التشغيل الصامت للرفع).</div>
         </div>
       </details>
     </section>
@@ -107,10 +107,10 @@
     <section id="cleanCodeCard" class="sj-card hidden">
       <details id="cleanCodeDetails">
         <summary style="cursor:pointer;font-weight:700;list-style:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-          <span>🛠️ النسخة الجديدة النظيفة والمصححة (اضغط للفتح والنسخ)</span>
+          <span>🛠️ النسخة الجديدة النظيفة والمصححة</span>
           <span style="display:flex;gap:6px;flex-wrap:wrap;">
             <span id="sandboxStatusBadge" class="sj-badge">جاري الاختبار...</span>
-            <span id="cleanCodeFileBadge" class="sj-badge">جاهزة للنسخ</span>
+            <span id="cleanCodeFileBadge" class="sj-badge">بانتظار الاعتماد</span>
           </span>
         </summary>
         <div id="sandboxReportBox" class="sj-code-box sj-small-box" style="margin:10px 0;">جاري التحقق بالتشغيل الصامت...</div>
@@ -171,12 +171,12 @@
     </section>
   </main>
 
-  <script src="./config.js?v=11"></script>
-  <script src="./smart-analyzer.js?v=11"></script>
-  <script src="./archive-sync.js?v=11"></script>
-  <script src="./sandbox-runner.js?v=11"></script>
-  <script src="./github-sync.js?v=11"></script>
-  <script src="./council-client.js?v=11"></script>
-  <script src="./app.js?v=11"></script>
+  <script src="./config.js?v=12"></script>
+  <script src="./smart-analyzer.js?v=12"></script>
+  <script src="./archive-sync.js?v=12"></script>
+  <script src="./sandbox-runner.js?v=12"></script>
+  <script src="./github-sync.js?v=12"></script>
+  <script src="./council-client.js?v=12"></script>
+  <script src="./app.js?v=12"></script>
 </body>
 </html>
