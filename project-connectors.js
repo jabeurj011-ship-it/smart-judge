@@ -2,7 +2,10 @@
   'use strict';
 
   const STORAGE_KEY = 'smart_judge_project_connectors_v1';
-  const CODE_EXTS = ['.js', '.ts', '.tsx', '.jsx', '.html', '.css', '.json', '.sql', '.md', '.txt', '.py', '.sh', '.yml', '.yaml'];
+  const CODE_EXTS = [
+    '.js', '.ts', '.tsx', '.jsx', '.html', '.css',
+    '.json', '.sql', '.md', '.txt', '.py', '.sh', '.yml', '.yaml'
+  ];
 
   function loadConnectorsConfig() {
     try {
@@ -45,7 +48,7 @@
     return CODE_EXTS.some((ext) => low.endsWith(ext));
   }
 
-  async function pullRepoTreeFromGitHub(ghCfg, folderPrefix = '') {
+  async function listRepoFilesFromGitHub(ghCfg, folderPrefix = '') {
     const owner = String(ghCfg?.owner || '').trim();
     const repo = String(ghCfg?.repo || '').trim();
     const branch = String(ghCfg?.branch || 'main').trim() || 'main';
@@ -61,36 +64,65 @@
     const treeUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
     const treeRes = await fetch(treeUrl, { headers });
     if (!treeRes.ok) {
-      return { ok: false, error: `تعذر قراءة شجرة المستودع (${treeRes.status}).` };
+      return { ok: false, error: `تعذر الدخول إلى المستودع (${treeRes.status}).` };
     }
 
     const treeJson = await treeRes.json();
     const cleanPrefix = String(folderPrefix || '').trim().replace(/^\/+|\/+$/g, '');
-    const blobs = (Array.isArray(treeJson.tree) ? treeJson.tree : [])
+    const files = (Array.isArray(treeJson.tree) ? treeJson.tree : [])
       .filter((item) => item && item.type === 'blob' && isCodeOrTextFile(item.path))
       .filter((item) => !cleanPrefix || String(item.path).startsWith(cleanPrefix + '/') || item.path === cleanPrefix)
+      .map((item) => ({
+        path: item.path,
+        size: Number(item.size || 0)
+      }));
+
+    return {
+      ok: true,
+      source: `${owner}/${repo}@${branch}`,
+      files
+    };
+  }
+
+  async function pullRepoTreeFromGitHub(ghCfg, folderPrefix = '', selectedPaths = null) {
+    const owner = String(ghCfg?.owner || '').trim();
+    const repo = String(ghCfg?.repo || '').trim();
+    const branch = String(ghCfg?.branch || 'main').trim() || 'main';
+    const token = String(ghCfg?.token || '').trim();
+
+    const listing = await listRepoFilesFromGitHub(ghCfg, folderPrefix);
+    if (!listing.ok) return listing;
+
+    const allowedSet = Array.isArray(selectedPaths) && selectedPaths.length
+      ? new Set(selectedPaths)
+      : null;
+
+    const targets = listing.files
+      .filter((f) => !allowedSet || allowedSet.has(f.path))
       .slice(0, 20);
 
-    if (!blobs.length) {
-      return { ok: false, error: 'لم يتم العثور على ملفات كود أو نص قابلة للسحب في المسار المحدد.' };
+    if (!targets.length) {
+      return { ok: false, error: 'لا توجد ملفات مطابقة للسحب والفحص.' };
     }
 
     const pulledFiles = [];
-    for (const blob of blobs) {
+    for (const item of targets) {
       try {
-        const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(branch)}/${blob.path}`;
-        const r = await fetch(rawUrl);
+        const rawUrl = `https://raw.githubusercontent.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${encodeURIComponent(branch)}/${item.path}`;
+        const headers = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const r = await fetch(rawUrl, { headers });
         if (r.ok) {
           const text = await r.text();
           if (text.length <= 28000) {
-            pulledFiles.push({ name: blob.path, content: text });
+            pulledFiles.push({ name: item.path, content: text });
           }
         }
       } catch (_) {}
     }
 
     if (!pulledFiles.length) {
-      return { ok: false, error: 'تعذر تنزيل محتوى الملفات من المستودع.' };
+      return { ok: false, error: 'تعذر قراءة محتوى الملفات من المستودع.' };
     }
 
     return {
@@ -123,7 +155,6 @@
     const collectedFiles = [];
     const schemaSummary = [];
 
-    // 1. Optional Storage bucket listing & file download
     if (bucket) {
       try {
         const listRes = await fetch(`${url}/storage/v1/object/list/${encodeURIComponent(bucket)}`, {
@@ -154,14 +185,13 @@
           }
           schemaSummary.push(`Storage Bucket "${bucket}": ${targets.length} ملف قابل للقراءة.`);
         } else {
-          schemaSummary.push(`Storage Bucket "${bucket}": تعذر السرد (${listRes.status} — تأكد من سياسة القراءة أو أن الحاوية عامة/مسموحة).`);
+          schemaSummary.push(`Storage Bucket "${bucket}": تعذر السرد (${listRes.status}).`);
         }
       } catch (e) {
         schemaSummary.push(`Storage Bucket "${bucket}": ${e && e.message ? e.message : 'خطأ اتصال'}`);
       }
     }
 
-    // 2. Inspect allowed tables & recent archive/records snapshot
     for (const tbl of tables) {
       try {
         const qRes = await fetch(`${url}/rest/v1/${encodeURIComponent(tbl)}?select=*&limit=10`, {
@@ -171,21 +201,13 @@
         if (qRes.ok) {
           const rows = await qRes.json();
           const cols = Array.isArray(rows) && rows.length ? Object.keys(rows[0]) : [];
-          schemaSummary.push(`Table "${tbl}": أعمدة [${cols.join(', ')}] • ${Array.isArray(rows) ? rows.length : 0} سجلات عينة.`);
+          schemaSummary.push(`Table "${tbl}": أعمدة [${cols.join(', ')}] • ${Array.isArray(rows) ? rows.length : 0} سجلات.`);
           collectedFiles.push({
             name: `supabase-db/${tbl}-snapshot.json`,
-            content: JSON.stringify(
-              {
-                table: tbl,
-                columns: cols,
-                sampleRows: Array.isArray(rows) ? rows.slice(0, 5) : []
-              },
-              null,
-              2
-            )
+            content: JSON.stringify({ table: tbl, columns: cols, sampleRows: Array.isArray(rows) ? rows.slice(0, 5) : [] }, null, 2)
           });
         } else {
-          schemaSummary.push(`Table "${tbl}": غير متاح أو مقيد بسياسة RLS (${qRes.status}).`);
+          schemaSummary.push(`Table "${tbl}": غير متاح أو مقيد (${qRes.status}).`);
         }
       } catch (e) {
         schemaSummary.push(`Table "${tbl}": ${e && e.message ? e.message : 'خطأ'}`);
@@ -204,10 +226,71 @@
     };
   }
 
+  async function pullFromExternalUrlOrJson(sourceUrl, customHeaderKey = '', customHeaderVal = '') {
+    const cleanUrl = String(sourceUrl || '').trim();
+    if (!cleanUrl) {
+      return { ok: false, error: 'أدخل رابط JSON أو ملف/أرشيف خارجي أولاً.' };
+    }
+    const headers = { Accept: 'application/json, text/plain, */*' };
+    if (customHeaderKey && customHeaderVal) headers[customHeaderKey] = customHeaderVal;
+    try {
+      const res = await fetch(cleanUrl, { method: 'GET', headers });
+      if (!res.ok) return { ok: false, error: `تعذر جلب المصدر الخارجي (${res.status}).` };
+      const rawText = await res.text();
+      const safeName = cleanUrl.split('/').filter(Boolean).pop()?.split('?')[0] || 'external-archive.json';
+      const finalName = safeName.includes('.') ? `external/${safeName}` : `external/${safeName}.json`;
+      return {
+        ok: true,
+        source: cleanUrl,
+        files: [{ name: finalName, content: rawText.slice(0, 28000) }]
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err && err.message ? `تعذر الاتصال بالمصدر الخارجي: ${err.message}` : 'تعذر الاتصال بالمصدر الخارجي.'
+      };
+    }
+  }
+
+  function parseZipArchiveFiles(arrayBuffer) {
+    const bytes = new Uint8Array(arrayBuffer);
+    const view = new DataView(arrayBuffer);
+    const files = [];
+    let offset = 0;
+
+    while (offset + 30 <= bytes.length) {
+      const sig = view.getUint32(offset, true);
+      if (sig !== 0x04034b50) break;
+      const compressionMethod = view.getUint16(offset + 8, true);
+      const compSize = view.getUint32(offset + 18, true);
+      const nameLen = view.getUint16(offset + 26, true);
+      const extraLen = view.getUint16(offset + 28, true);
+      const nameStart = offset + 30;
+      const nameEnd = nameStart + nameLen;
+      if (nameEnd > bytes.length) break;
+
+      const entryName = new TextDecoder('utf-8').decode(bytes.slice(nameStart, nameEnd));
+      const dataStart = nameEnd + extraLen;
+      const dataEnd = dataStart + compSize;
+      if (dataEnd > bytes.length) break;
+
+      if (compressionMethod === 0 && !entryName.endsWith('/') && isCodeOrTextFile(entryName)) {
+        const content = new TextDecoder('utf-8', { fatal: false }).decode(bytes.slice(dataStart, dataEnd));
+        if (content.length <= 28000) files.push({ name: entryName, content });
+      }
+      offset = dataEnd;
+    }
+
+    return files;
+  }
+
   window.ProjectConnectors = {
     loadConfig: loadConnectorsConfig,
     saveConfig: saveConnectorsConfig,
+    listRepoFilesFromGitHub,
     pullRepoTreeFromGitHub,
-    pullFromSupabaseConnector
+    pullFromSupabaseConnector,
+    pullFromExternalUrlOrJson,
+    parseZipArchiveFiles
   };
 })();
