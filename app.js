@@ -303,8 +303,9 @@
       : '';
 
     const incompleteNames = getIncompleteMemberNames(state.lastJudgeData);
+    const hasJudgeAttempt = Boolean(state.lastJudgeData);
     const hasAnyOk = Array.isArray(state.lastJudgeData?.responses) && state.lastJudgeData.responses.some((m) => m.ok);
-    const commandHtml = hasAnyOk
+    const commandHtml = hasJudgeAttempt
       ? `
         <div class="sj-card">
           <div class="sj-card-head">
