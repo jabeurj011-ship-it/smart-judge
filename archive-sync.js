@@ -1,202 +1,112 @@
-(function () {
-  const STORAGE_KEY = "sj_archive_items_v1";
-  const SYNC_USER_KEY = "sj_sync_user_key_v1";
-  const CFG_URL_KEY = "sj_sb_url_v1";
-  const CFG_ANON_KEY = "sj_sb_anon_v1";
+(() => {
+  'use strict';
 
-  function getOrCreateUserKey() {
-    let k = localStorage.getItem(SYNC_USER_KEY);
-    if (!k) {
-      k = "sj_" + Math.random().toString(36).slice(2, 10) + "_" + Date.now().toString(36);
-      localStorage.setItem(SYNC_USER_KEY, k);
-    }
-    return k;
-  }
+  var STORAGE_KEY = 'smart_judge_history_v1';
+  var FOLDERS_KEY = 'smart_judge_archive_folders_v1';
+  var SYNC_META_KEY = 'smart_judge_archive_sync_meta_v1';
 
-  function detectSupabaseConfig() {
-    const winUrl = window.SUPABASE_URL || window.supabaseUrl || window.CONFIG?.SUPABASE_URL || "";
-    const winKey = window.SUPABASE_ANON_KEY || window.supabaseAnonKey || window.CONFIG?.SUPABASE_ANON_KEY || "";
-    return {
-      url: (winUrl || localStorage.getItem(CFG_URL_KEY) || "").trim().replace(/\/+$/, ""),
-      anonKey: (winKey || localStorage.getItem(CFG_ANON_KEY) || "").trim(),
-    };
-  }
-
-  function saveLocalArchives(list) {
+  function safeReadArray(key) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 40)));
-    } catch (_) {}
-  }
-
-  function loadLocalArchives() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const parsed = raw ? JSON.parse(raw) : [];
+      var raw = localStorage.getItem(key);
+      if (!raw) return [];
+      var parsed = JSON.parse(raw);
       return Array.isArray(parsed) ? parsed : [];
     } catch (_) {
       return [];
     }
   }
 
-  function buildArchiveRecord({ mode, target, content, files, result }) {
-    const fileNames = Array.isArray(files)
-      ? files.map((f) => String(f?.name || "file")).filter(Boolean)
-      : [];
-    const preview = String(content || "").trim().slice(0, 240);
-    const judge = result?.judgeName || result?.orchestrator?.name || "مجلس الكود";
-    const firstErr = Array.isArray(result?.verdict?.confirmed_errors)
-      ? result.verdict.confirmed_errors[0] || ""
-      : "";
-    const title =
-      fileNames[0] ||
-      (preview ? preview.split("\n")[0].slice(0, 50) : "") ||
-      `${mode === "question" ? "سؤال" : "فحص"} (${judge})`;
+  function safeWriteJson(key, val) {
+    try {
+      localStorage.setItem(key, JSON.stringify(val));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
+  function exportSessionAsMarkdown(session) {
+    var item = session && typeof session === 'object' ? session : {};
+    var title = String(item.title || 'جلسة Smart Judge').trim();
+    var folder = String(item.folder || 'مشروع Smart Judge').trim();
+    var time = String(item.time || new Date().toLocaleString('ar-TN')).trim();
+    var summary = String(item.summary || '').trim();
+    var cleanCode = String(item.cleanCode || '').trim();
+    var nl = String.fromCharCode(10);
+    var fence = String.fromCharCode(96, 96, 96);
+
+    var parts = [
+      '# ' + title,
+      '',
+      '- **الدفتر:** ' + folder,
+      '- **التاريخ:** ' + time,
+      ''
+    ];
+
+    if (summary) {
+      parts.push('## الملخص والتقرير', '', summary, '');
+    }
+
+    if (cleanCode) {
+      parts.push('## النسخة النظيفة المعتمدة', '', fence + 'javascript', cleanCode, fence, '');
+    }
+
+    return parts.join(nl).trim() + nl;
+  }
+
+  function getConnectorConfig() {
+    try {
+      if (window.ProjectConnectors && typeof window.ProjectConnectors.loadConfig === 'function') {
+        return window.ProjectConnectors.loadConfig();
+      }
+    } catch (_) {}
+    return {};
+  }
+
+  async function syncNow() {
+    var history = safeReadArray(STORAGE_KEY);
+    var folders = safeReadArray(FOLDERS_KEY);
+    var meta = {
+      lastSyncAt: new Date().toISOString(),
+      localCount: history.length,
+      customFoldersCount: folders.length,
+      cloudStatus: 'local-ready'
+    };
+
+    var cfg = getConnectorConfig();
+    if (cfg && cfg.sbUrl && cfg.sbAnonKey) {
+      var baseUrl = String(cfg.sbUrl).replace(/\/+$/, '');
+      var endpoint = baseUrl + '/rest/v1/smart_judge_sessions?select=id,title,created_at&limit=20';
+      try {
+        var res = await fetch(endpoint, {
+          headers: {
+            apikey: cfg.sbAnonKey,
+            Authorization: 'Bearer ' + cfg.sbAnonKey
+          }
+        });
+        if (res.ok) {
+          var remoteRows = await res.json();
+          meta.cloudStatus = 'supabase-connected';
+          meta.remoteCount = Array.isArray(remoteRows) ? remoteRows.length : 0;
+        } else {
+          meta.cloudStatus = 'supabase-http-' + res.status;
+        }
+      } catch (err) {
+        meta.cloudStatus = 'local-fallback';
+        meta.cloudNote = err && err.message ? err.message : 'تعذر الوصول السحابي';
+      }
+    }
+
+    safeWriteJson(SYNC_META_KEY, meta);
     return {
-      id: crypto?.randomUUID ? crypto.randomUUID() : String(Date.now()) + "_" + Math.random().toString(36).slice(2, 7),
-      user_key: getOrCreateUserKey(),
-      title,
-      mode: mode === "question" ? "question" : "code",
-      target: String(target || "all"),
-      prompt_preview: preview,
-      file_names: fileNames,
-      verdict: {
-        confirmed_errors: Array.isArray(result?.verdict?.confirmed_errors) ? result.verdict.confirmed_errors.slice(0, 25) : [],
-        additional_notes: Array.isArray(result?.verdict?.additional_notes) ? result.verdict.additional_notes.slice(0, 25) : [],
-        clean_code: String(result?.verdict?.clean_code || "").slice(0, 12000),
-        detailed_report: String(result?.finalAudit?.note || result?.orchestrator?.summary || firstErr || ""),
-      },
-      members_summary: Array.isArray(result?.members)
-        ? result.members.map((m) => ({
-            name: m.name,
-            participated: Boolean(m.participated),
-            durationMs: Number(m.durationMs || 0),
-          }))
-        : [],
-      created_at: new Date().toISOString(),
+      ok: true,
+      meta: meta,
+      count: history.length
     };
   }
 
-  async function pushToSupabase(record) {
-    const cfg = detectSupabaseConfig();
-    if (!cfg.url || !cfg.anonKey) return false;
-    try {
-      const res = await fetch(`${cfg.url}/rest/v1/smart_judge_archives`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          apikey: cfg.anonKey,
-          Authorization: `Bearer ${cfg.anonKey}`,
-          Prefer: "return=representation",
-        },
-        body: JSON.stringify(record),
-      });
-      if (!res.ok) return false;
-      const rows = await res.json();
-      return Array.isArray(rows) && rows[0] ? rows[0] : true;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  async function pullFromSupabase() {
-    const cfg = detectSupabaseConfig();
-    const userKey = getOrCreateUserKey();
-    if (!cfg.url || !cfg.anonKey) return null;
-    try {
-      const url = `${cfg.url}/rest/v1/smart_judge_archives?user_key=eq.${encodeURIComponent(userKey)}&order=created_at.desc&limit=30`;
-      const res = await fetch(url, {
-        headers: {
-          apikey: cfg.anonKey,
-          Authorization: `Bearer ${cfg.anonKey}`,
-        },
-      });
-      if (!res.ok) return null;
-      const rows = await res.json();
-      return Array.isArray(rows) ? rows : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  async function deleteFromSupabase(id) {
-    const cfg = detectSupabaseConfig();
-    if (!cfg.url || !cfg.anonKey || !id) return false;
-    try {
-      const res = await fetch(
-        `${cfg.url}/rest/v1/smart_judge_archives?id=eq.${encodeURIComponent(id)}`,
-        {
-          method: "DELETE",
-          headers: {
-            apikey: cfg.anonKey,
-            Authorization: `Bearer ${cfg.anonKey}`,
-          },
-        }
-      );
-      return res.ok;
-    } catch (_) {
-      return false;
-    }
-  }
-
   window.SmartJudgeArchive = {
-    getUserKey: getOrCreateUserKey,
-    setUserKey(newKey) {
-      const clean = String(newKey || "").trim();
-      if (clean) localStorage.setItem(SYNC_USER_KEY, clean);
-    },
-    setSupabaseConfig(url, anonKey) {
-      if (url) localStorage.setItem(CFG_URL_KEY, String(url).trim().replace(/\/+$/, ""));
-      if (anonKey) localStorage.setItem(CFG_ANON_KEY, String(anonKey).trim());
-    },
-    getSupabaseConfig: detectSupabaseConfig,
-    listLocal: loadLocalArchives,
-
-    async saveSession(payload) {
-      const record = buildArchiveRecord(payload);
-      const current = loadLocalArchives().filter((x) => x.id !== record.id);
-      current.unshift(record);
-      saveLocalArchives(current);
-
-      const synced = await pushToSupabase(record);
-      if (synced && typeof synced === "object" && synced.id) {
-        const updated = [synced, ...current.filter((x) => x.id !== record.id)];
-        saveLocalArchives(updated);
-        return synced;
-      }
-      return record;
-    },
-
-    async syncNow() {
-      const cloudRows = await pullFromSupabase();
-      if (cloudRows) {
-        saveLocalArchives(cloudRows);
-        return cloudRows;
-      }
-      return loadLocalArchives();
-    },
-
-    async removeSession(id) {
-      const remaining = loadLocalArchives().filter((x) => x.id !== id);
-      saveLocalArchives(remaining);
-      await deleteFromSupabase(id);
-      return remaining;
-    },
-
-    exportSessionAsMarkdown(item) {
-      const lines = [
-        `# ${item.title || "جلسة Smart Judge"}`,
-        `- التاريخ: ${item.created_at || ""}`,
-        `- النمط: ${item.mode || "code"} | المسار: ${item.target || "all"}`,
-        item.file_names?.length ? `- الملفات: ${item.file_names.join(", ")}` : "",
-        item.prompt_preview ? `\n## النص / السؤال\n\`\`\`\n${item.prompt_preview}\n\`\`\`` : "",
-        `\n## الأخطاء المؤكدة والحقائق`,
-        ...(item.verdict?.confirmed_errors?.length ? item.verdict.confirmed_errors.map((e) => `- ${e}`) : ["- لا توجد أخطاء مؤكدة."]),
-        `\n## ملاحظات التحسين والأمان`,
-        ...(item.verdict?.additional_notes?.length ? item.verdict.additional_notes.map((n) => `- ${n}`) : ["- لا توجد ملاحظات إضافية."]),
-        item.verdict?.clean_code ? `\n## الكود المصحح\n\`\`\`\n${item.verdict.clean_code}\n\`\`\`` : "",
-      ].filter(Boolean);
-      return lines.join("\n");
-    },
+    exportSessionAsMarkdown: exportSessionAsMarkdown,
+    syncNow: syncNow
   };
 })();
