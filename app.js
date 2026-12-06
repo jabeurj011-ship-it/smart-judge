@@ -245,19 +245,14 @@
             ? `✅ نتيجة التشغيل الصامت (${state.lastCleanFileName}): ${activeProof.summary}`
             : `⛔ فشل التشغيل الصامت (${state.lastCleanFileName}): ${activeProof.summary}`,
           activeProof.errors && activeProof.errors.length
-            ? `الأخطاء:
-• ${activeProof.errors.join('
-• ')}`
+            ? 'الأخطاء:\n• ' + activeProof.errors.join('\n• ')
             : '',
           activeProof.warnings && activeProof.warnings.length
-            ? `ملاحظات:
-• ${activeProof.warnings.join('
-• ')}`
+            ? 'ملاحظات:\n• ' + activeProof.warnings.join('\n• ')
             : ''
         ]
           .filter(Boolean)
-          .join('
-')
+          .join('\n')
       : 'لم يُنفّذ التشغيل الصامت بعد.';
 
     const cleanHtml = cleanEntries.length
