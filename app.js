@@ -151,6 +151,7 @@
         title,
         time: item.created_at ? new Date(item.created_at).toLocaleString('ar-TN') : item.time || '',
         summary,
+        cleanCode: item.cleanCode || item.verdict?.clean_code || '',
         folder: item.folder || inferFolderForEntry(title, summary, false),
         pinned: Boolean(item.pinned)
       };
@@ -158,12 +159,15 @@
   }
 
   const state = {
+    activeView: 'workspace', // 'workspace' | 'archive'
+    activeSessionId: null,
     selectedProviders: safeReadJson(SELECTED_KEY, ['gemini', 'groq', 'openrouter', 'deepseek', 'cohere']),
     history: normalizeHistoryItems(safeReadJson(STORAGE_KEY, [])),
     folders: loadFolders(),
     activeFolder: 'الكل',
     searchQuery: '',
     chatMessages: [],
+    attachedFiles: [],
     attachedFileName: '',
     attachedFileText: '',
     attachedAnalysis: null,
@@ -182,20 +186,70 @@
     lastThinkingDurationMs: 0
   };
 
+  /* Navigation & Drawers */
+  function setSidebarOpen(open) {
+    const sb = $('appSidebar');
+    const bd = $('sidebarBackdrop');
+    if (sb) sb.classList.toggle('open', Boolean(open));
+    if (bd) bd.classList.toggle('hidden', !open);
+  }
+
+  function switchView(viewName) {
+    state.activeView = viewName === 'archive' ? 'archive' : 'workspace';
+    const ws = $('workspaceView');
+    const ap = $('archivePageView');
+    const titleEl = $('currentViewTitle');
+
+    if (ws) ws.classList.toggle('hidden', state.activeView !== 'workspace');
+    if (ap) ap.classList.toggle('hidden', state.activeView !== 'archive');
+    if (titleEl) {
+      titleEl.textContent =
+        state.activeView === 'archive' ? 'أرشيف المحادثات والدفاتر' : 'Smart Judge';
+    }
+
+    document.querySelectorAll('[data-nav-view]').forEach((btn) => {
+      btn.classList.toggle('active', btn.getAttribute('data-nav-view') === state.activeView);
+    });
+
+    if (state.activeView === 'archive') {
+      renderHistory();
+    }
+    setSidebarOpen(false);
+  }
+
+  function toggleTopDrawer(drawerId) {
+    const ids = ['providersDrawer', 'githubDrawer', 'webhookDrawer'];
+    ids.forEach((id) => {
+      const el = $(id);
+      if (!el) return;
+      if (id === drawerId) {
+        el.classList.toggle('hidden');
+      } else {
+        el.classList.add('hidden');
+      }
+    });
+  }
+
+  function hideEmptyHeroIfActive() {
+    const hero = $('emptyHeroBox');
+    if (hero) hero.classList.add('hidden');
+  }
+
+  function showEmptyHero() {
+    const hero = $('emptyHeroBox');
+    if (hero) hero.classList.remove('hidden');
+  }
+
   function setStatus(msg) {
     const el = $('statusText');
-    if (!el) return;
-    const badge = $('thinkingTimerBadge');
-    const sec = (state.lastThinkingDurationMs / 1000).toFixed(1);
-    const badgeHtml = `<span id="thinkingTimerBadge" class="sj-badge" style="margin-right:6px;">⏱️ مدة التفكير: ${sec}ث</span>`;
-    el.innerHTML = `${escapeHtml(msg)} ${badge ? badgeHtml : ''}`;
+    if (el) el.textContent = msg;
   }
 
   function updateThinkingTimerDisplay(ms, running = false) {
     const badge = $('thinkingTimerBadge');
     if (!badge) return;
     const sec = (ms / 1000).toFixed(1);
-    badge.textContent = running ? `⏳ جاري التفكير... ${sec}ث` : `⏱️ مدة التفكير: ${sec}ث`;
+    badge.textContent = running ? `⏳ ${sec}ث` : `⏱️ ${sec}ث`;
     badge.style.background = running ? '#fef3c7' : '';
     badge.style.color = running ? '#92400e' : '';
   }
@@ -232,13 +286,13 @@
   function saveState() {
     try {
       localStorage.setItem(SELECTED_KEY, JSON.stringify(state.selectedProviders));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history.slice(0, 60)));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history.slice(0, 80)));
       saveFolders(state.folders);
     } catch (_) {}
   }
 
   function recordArchiveEntry({ title, summary, folder, pinned = false }) {
-    const cleanTitle = String(title || 'حوار جديد').trim().slice(0, 70);
+    const cleanTitle = String(title || 'حوار جديد').trim().slice(0, 72);
     const cleanSummary = String(summary || '').trim();
     const resolvedFolder =
       folder && folder !== 'الكل' && folder !== 'مثبّتة'
@@ -249,15 +303,18 @@
       state.folders.push(resolvedFolder);
     }
 
+    const id = `sj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const entry = {
-      id: `sj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id,
       title: cleanTitle,
       time: new Date().toLocaleString('ar-TN'),
       summary: cleanSummary,
+      cleanCode: state.lastCleanCodeApproved ? state.lastCleanCode : '',
       folder: resolvedFolder,
       pinned: Boolean(pinned)
     };
 
+    state.activeSessionId = id;
     state.history.unshift(entry);
     saveState();
     renderHistory();
@@ -285,6 +342,50 @@
     }
   }
 
+  function getIncompleteMemberNames(judgeRes) {
+    const members = Array.isArray(judgeRes?.responses) ? judgeRes.responses : [];
+    return members
+      .filter((m) => !m.ok || !String(m.text || '').trim())
+      .map((m) => String(m.provider || m.id || 'نموذج').trim())
+      .filter(Boolean);
+  }
+
+  function renderIncompleteCommandBar(judgeRes) {
+    const bar = $('incompleteMembersActionBar');
+    const btnsBox = $('incompleteMemberButtons');
+    const consensusBtn = $('extractConsensusFinalBtn');
+    if (!bar || !btnsBox) return;
+
+    const incompleteNames = getIncompleteMemberNames(judgeRes);
+    const hasAnyResponse = Array.isArray(judgeRes?.responses) && judgeRes.responses.some((m) => m.ok && m.text);
+
+    if (!judgeRes || (!incompleteNames.length && !hasAnyResponse)) {
+      bar.classList.add('hidden');
+      btnsBox.innerHTML = '';
+      return;
+    }
+
+    bar.classList.remove('hidden');
+    if (consensusBtn) {
+      consensusBtn.disabled = !hasAnyResponse;
+      consensusBtn.style.opacity = hasAnyResponse ? '' : '0.45';
+    }
+
+    if (!incompleteNames.length) {
+      btnsBox.innerHTML = '<span class="sj-archive-card-meta">جميع الأعضاء أتمّوا مشاركتهم في هذه الجولة.</span>';
+      return;
+    }
+
+    btnsBox.innerHTML = incompleteNames
+      .map(
+        (name) =>
+          `<button type="button" data-cmd-member="${escapeHtml(
+            name
+          )}" class="sj-btn sj-btn-ghost sj-btn-sm">📣 أمر ${escapeHtml(name)} بإنهاء الفحص</button>`
+      )
+      .join('');
+  }
+
   function renderProcessParticipants() {
     const body = $('processParticipantsBody');
     const badge = $('participantsSummaryBadge');
@@ -293,9 +394,32 @@
     const judgeRes = state.lastJudgeData;
     const members = Array.isArray(judgeRes?.responses) ? judgeRes.responses : [];
     const activeMembers = members.filter((m) => m.ok).map((m) => m.provider || 'نموذج');
+    const selectedList = Array.isArray(state.selectedProviders) ? state.selectedProviders : [];
+    const activeIds = new Set(members.filter((m) => m.ok).map((m) => String(m.id || m.provider || '').toLowerCase()));
+
     const failedMembers = members
       .filter((m) => !m.ok)
-      .map((m) => `${m.provider || 'نموذج'} (${m.error || 'لم يشارك'})`);
+      .map((m) => {
+        const rawErr = String(m.error || '').trim();
+        const reason =
+          !rawErr || rawErr === 'لم يشارك'
+            ? 'لم يُرجِع رداً (تحقق من مفتاح API في Supabase Secrets أو المهلة)'
+            : rawErr;
+        return `${m.provider || 'نموذج'} ← ${reason}`;
+      });
+
+    selectedList.forEach((pid) => {
+      const pObj = getProvidersList().find((x) => x.id === pid);
+      const label = pObj ? pObj.name : pid;
+      const alreadyListed = [...activeMembers, ...failedMembers.map((x) => x.toLowerCase())].some(
+        (txt) => txt.includes(String(label).toLowerCase()) || txt.includes(String(pid).toLowerCase())
+      );
+      if (!activeIds.has(String(pid).toLowerCase()) && !alreadyListed) {
+        failedMembers.push(`${label} ← لم يرد من الخادم (تحقق من تفعيله ومفتاحه في Supabase Secrets)`);
+      }
+    });
+
+    renderIncompleteCommandBar(judgeRes);
 
     const crossExam = judgeRes?.crossExam || null;
     const duelNames = Array.isArray(crossExam?.duel)
@@ -307,54 +431,52 @@
     const gh = state.lastGhAction;
 
     if (badge) {
-      badge.textContent = judgeRes
-        ? `${activeMembers.length} مشارك نشط`
-        : 'بانتظار عملية';
+      badge.textContent = judgeRes ? `${activeMembers.length} مشارك نشط` : 'بانتظار عملية';
     }
 
-    const judgeBlock = !judgeRes
-      ? '<strong>1. التحكيم / المحادثة:</strong> لم يُنفّذ بعد.'
-      : [
+    if (!judgeRes && !hasCleanCode && !gh) {
+      body.innerHTML = '<div class="sj-mini-note">لم تُنفّذ أي عملية بعد.</div>';
+      return;
+    }
+
+    const blocks = [];
+    if (judgeRes) {
+      blocks.push(
+        [
           `<strong>1. التحكيم / المحادثة:</strong>`,
-          `• المشاركون الفعليون (${activeMembers.length}): ${activeMembers.length ? activeMembers.join('، ') : 'لا يوجد'}`,
-          failedMembers.length ? `• لم يشاركوا: ${failedMembers.join('، ')}` : '',
-          state.lastThinkingDurationMs ? `• مدة التفكير: ${(state.lastThinkingDurationMs / 1000).toFixed(1)}ث` : '',
+          `• المشاركون (${activeMembers.length}): ${activeMembers.length ? activeMembers.join('، ') : 'لا يوجد'}`,
+          failedMembers.length ? `• لم يشاركوا: ${failedMembers.join(' | ')}` : '',
           judgeRes.raw?.judgeName ? `• القاضي / المنسّق: ${judgeRes.raw.judgeName}` : ''
         ]
           .filter(Boolean)
-          .join('\n');
+          .join('\n')
+      );
 
-    const crossBlock = !judgeRes
-      ? '<strong>2. محكمة التناقضات:</strong> لم تُنفّذ بعد.'
-      : !crossExam || !crossExam.enabled
-      ? '<strong>2. محكمة التناقضات:</strong> غير مفعّلة في هذا الوضع أو لم تُرجع بيانات.'
-      : !crossExam.hasConflict
-      ? `<strong>2. محكمة التناقضات:</strong> شارك ${activeMembers.length} أعضاء — إجماع كامل بدون مواجهة.`
-      : [
-          `<strong>2. محكمة التناقضات:</strong>`,
-          `• أطراف المواجهة: ${duelNames.length ? duelNames.join(' × ') : 'عضوان متنازعان'}`,
-          `• المحقق / الحكم: ${crossExam.finalRuling || 'اكتمل الاستجواب'}`
-        ].join('\n');
+      if (crossExam && crossExam.enabled) {
+        blocks.push(
+          !crossExam.hasConflict
+            ? `<strong>2. محكمة التناقضات:</strong> إجماع كامل بين الأعضاء (${activeMembers.length}).`
+            : `<strong>2. محكمة التناقضات:</strong> مواجهة بين ${duelNames.join(' × ')} — ${crossExam.finalRuling || 'اكتمل الاستجواب'}`
+        );
+      }
+    }
 
-    const cleanAndSandboxBlock = !hasCleanCode
-      ? '<strong>3. النسخة النظيفة والتشغيل الصامت:</strong> لا توجد نسخة نظيفة معتمدة.'
-      : [
-          `<strong>3. النسخة النظيفة والتشغيل الصامت:</strong>`,
-          `• المُعدّ: مجلس النماذج (${activeMembers.join('، ') || 'العضو الأساسي'})`,
-          `• المُختبِر الصامت: SandboxRunner (${proof ? `${proof.type.toUpperCase()} — ${proof.badge}` : 'قيد الفحص'})`,
-          `• الاعتماد النهائي: ${state.lastCleanCodeApproved ? '✅ معتمدة بعد نجاح التشغيل الصامت' : '⛔ مرفوضة — لم تجتز التشغيل الصامت'}`
-        ].join('\n');
+    if (hasCleanCode) {
+      blocks.push(
+        `<strong>3. التشغيل الصامت والاعتماد:</strong> ${
+          state.lastCleanCodeApproved
+            ? `✅ معتمدة (${proof ? proof.badge : 'اجتازت الفحص'})`
+            : `⛔ مرفوضة (${proof ? proof.badge : 'فشلت في التشغيل الصامت'})`
+        }`
+      );
+    }
 
-    const ghBlock = !gh
-      ? ''
-      : [
-          `<strong>4. مزامنة GitHub (${gh.type === 'pull' ? 'تنزيل' : 'رفع'}):</strong>`,
-          `• المنفّذ: GitHubSync API ← ${gh.repoLabel} (${gh.path})`
-        ].join('\n');
+    if (gh) {
+      blocks.push(`<strong>4. مزامنة GitHub:</strong> ${gh.type === 'pull' ? 'تنزيل' : 'رفع'} ${gh.path} (${gh.repoLabel})`);
+    }
 
-    body.innerHTML = [judgeBlock, crossBlock, cleanAndSandboxBlock, ghBlock]
-      .filter(Boolean)
-      .map((htmlLine) => `<div class="sj-code-box sj-small-box">${htmlLine.replace(/\n/g, '<br>')}</div>`)
+    body.innerHTML = blocks
+      .map((line) => `<div class="sj-mini-note">${line.replace(/\n/g, '<br>')}</div>`)
       .join('');
   }
 
@@ -363,11 +485,11 @@
     if (!badge || !GH || typeof GH.loadConfig !== 'function') return;
     const cfg = GH.loadConfig();
     if (cfg.owner && cfg.repo && cfg.token) {
-      badge.textContent = `متصل للرفع (${cfg.repo})`;
+      badge.textContent = `${cfg.repo} ✓`;
     } else if (cfg.owner && cfg.repo) {
-      badge.textContent = `قراءة فقط (${cfg.repo})`;
+      badge.textContent = `${cfg.repo}`;
     } else {
-      badge.textContent = 'غير مضبوط';
+      badge.textContent = 'GitHub';
     }
   }
 
@@ -391,33 +513,87 @@
     };
   }
 
-  function setAttachedFile(fileName, text) {
-    state.attachedFileName = fileName;
-    state.attachedFileText = text;
-    state.attachedAnalysis =
+  function syncPrimaryFileState() {
+    if (!state.attachedFiles.length) {
+      state.attachedFileName = '';
+      state.attachedFileText = '';
+      state.attachedAnalysis = null;
+      return;
+    }
+    const first = state.attachedFiles[0];
+    state.attachedFileName = first.name;
+    state.attachedFileText = first.content;
+    state.attachedAnalysis = first.analysis;
+    if ($('ghPathInput') && !$('ghPathInput').value.trim()) {
+      $('ghPathInput').value = first.name;
+    }
+  }
+
+  function renderAttachedFilesChip() {
+    const chip = $('attachedFileBox');
+    if (!chip) return;
+    if (!state.attachedFiles.length) {
+      chip.classList.add('hidden');
+      chip.innerHTML = '';
+      return;
+    }
+    chip.classList.remove('hidden');
+    const totalLines = state.attachedFiles.reduce((acc, f) => acc + (f.lineCount || 0), 0);
+    const itemsHtml = state.attachedFiles
+      .map(
+        (f, idx) =>
+          `<span class="sj-badge" style="gap:6px;">📄 ${escapeHtml(f.name)} (${f.lineCount} س) <button type="button" data-rm-file-idx="${idx}" style="border:none;background:transparent;cursor:pointer;font-weight:700;">×</button></span>`
+      )
+      .join(' ');
+    chip.innerHTML = `<div class="sj-chip-wrap"><strong>${state.attachedFiles.length} ملف (${totalLines} سطر):</strong> ${itemsHtml}</div><button id="removeFileBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">إزالة الكل</button>`;
+
+    const rmAll = $('removeFileBtn');
+    if (rmAll) {
+      rmAll.addEventListener('click', () => {
+        state.attachedFiles = [];
+        syncPrimaryFileState();
+        if ($('fileInput')) $('fileInput').value = '';
+        renderAttachedFilesChip();
+      });
+    }
+
+    chip.querySelectorAll('[data-rm-file-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.getAttribute('data-rm-file-idx'));
+        if (idx >= 0 && idx < state.attachedFiles.length) {
+          state.attachedFiles.splice(idx, 1);
+          syncPrimaryFileState();
+          renderAttachedFilesChip();
+        }
+      });
+    });
+  }
+
+  function addAttachedFile(fileName, text) {
+    const lineCount = String(text || '').split(/\r?\n/).length;
+    const analysis =
       typeof A.analyzeFileContent === 'function'
         ? A.analyzeFileContent(fileName, text)
-        : { fileName, lineCount: text.split(/\r?\n/).length, findings: [] };
+        : { fileName, lineCount, findings: [] };
 
-    if ($('ghPathInput') && !$('ghPathInput').value.trim()) {
-      $('ghPathInput').value = fileName;
+    const existingIdx = state.attachedFiles.findIndex((f) => f.name === fileName);
+    const entry = {
+      name: fileName,
+      content: text,
+      lineCount: analysis.lineCount || lineCount,
+      analysis
+    };
+    if (existingIdx >= 0) {
+      state.attachedFiles[existingIdx] = entry;
+    } else if (state.attachedFiles.length < 25) {
+      state.attachedFiles.push(entry);
     }
+    syncPrimaryFileState();
+    renderAttachedFilesChip();
+  }
 
-    const chip = $('attachedFileBox');
-    if (chip) {
-      chip.classList.remove('hidden');
-      chip.innerHTML = `<span>📄 ${escapeHtml(fileName)} (${state.attachedAnalysis.lineCount} سطر)</span><button id="removeFileBtn" type="button" class="sj-btn sj-btn-ghost">إزالة</button>`;
-      const rmBtn = $('removeFileBtn');
-      if (rmBtn) {
-        rmBtn.addEventListener('click', () => {
-          state.attachedFileName = '';
-          state.attachedFileText = '';
-          state.attachedAnalysis = null;
-          if ($('fileInput')) $('fileInput').value = '';
-          chip.classList.add('hidden');
-        });
-      }
-    }
+  function setAttachedFile(fileName, text) {
+    addAttachedFile(fileName, text);
   }
 
   function readFileAsDataUrl(file) {
@@ -439,10 +615,10 @@
     box.classList.remove('hidden');
     box.innerHTML = `
       <div style="display:flex;align-items:center;gap:10px;">
-        <img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(fileName)}" style="width:52px;height:52px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" />
+        <img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(fileName)}" style="width:40px;height:40px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" />
         <span>🖼️ ${escapeHtml(fileName)}</span>
       </div>
-      <button id="removeImageBtn" type="button" class="sj-btn sj-btn-ghost">إزالة الصورة</button>
+      <button id="removeImageBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">إزالة</button>
     `;
     const rmBtn = $('removeImageBtn');
     if (rmBtn) {
@@ -621,25 +797,70 @@
     return await runSilentSandboxProof(trimmed, state.lastCleanFileName);
   }
 
-  function normalizeHistoryItems(items) {
-    if (!Array.isArray(items)) return [];
-    return items.map((item, i) => {
-      const title = item.title || item.prompt_preview || 'جلسة فحص';
-      const summary =
-        item.verdict?.detailed_report ||
-        item.verdict?.clean_code ||
-        item.prompt_preview ||
-        item.summary ||
-        '';
-      return {
-        id: item.id || `sj_item_${i}_${Date.now()}`,
-        title,
-        time: item.created_at ? new Date(item.created_at).toLocaleString('ar-TN') : item.time || '',
-        summary,
-        folder: item.folder || inferFolderForEntry(title, summary, false),
-        pinned: Boolean(item.pinned)
-      };
+  /* Sidebar + Dedicated Archive Page Rendering */
+  function renderSidebarFolders() {
+    const list = $('sidebarFoldersList');
+    if (!list) return;
+    list.innerHTML = state.folders
+      .map((folder) => {
+        const active = state.activeFolder === folder;
+        const count =
+          folder === 'الكل'
+            ? state.history.length
+            : folder === 'مثبّتة'
+            ? state.history.filter((x) => x.pinned).length
+            : state.history.filter((x) => x.folder === folder).length;
+        const icon = folder === 'مثبّتة' ? '📌' : folder === 'الكل' ? '🗂️' : '📁';
+        return `
+          <button type="button" data-folder="${escapeHtml(folder)}" class="sj-folder-row ${active ? 'active' : ''}">
+            <span style="display:flex;align-items:center;gap:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              <span>${icon}</span>
+              <span>${escapeHtml(folder)}</span>
+            </span>
+            <span style="font-size:11px;opacity:0.75;">${count}</span>
+          </button>
+        `;
+      })
+      .join('');
+  }
+
+  function renderSidebarHistory() {
+    const list = $('sidebarHistoryList');
+    const totalPill = $('archiveTotalPill');
+    if (totalPill) totalPill.textContent = String(state.history.length);
+    if (!list) return;
+
+    const q = state.searchQuery.trim().toLowerCase();
+    const filtered = state.history.filter((h) => {
+      const folderOk =
+        state.activeFolder === 'الكل'
+          ? true
+          : state.activeFolder === 'مثبّتة'
+          ? Boolean(h.pinned)
+          : h.folder === state.activeFolder;
+      if (!folderOk) return false;
+      if (!q) return true;
+      return `${h.title} ${h.summary} ${h.folder}`.toLowerCase().includes(q);
     });
+
+    if (!filtered.length) {
+      list.innerHTML = '<div style="padding:8px;font-size:12px;color:#64748b;">لا توجد محادثات هنا.</div>';
+      return;
+    }
+
+    list.innerHTML = filtered
+      .slice(0, 30)
+      .map((h) => {
+        const realIdx = state.history.findIndex((x) => x.id === h.id);
+        const isActive = state.activeSessionId === h.id;
+        return `
+          <button type="button" data-side-restore-idx="${realIdx}" class="sj-side-chat-row ${isActive ? 'active' : ''}" title="${escapeHtml(h.title)}">
+            <span>${h.pinned ? '📌' : '💬'}</span>
+            <span class="sj-side-chat-title">${escapeHtml(h.title)}</span>
+          </button>
+        `;
+      })
+      .join('');
   }
 
   function renderArchiveFoldersBar() {
@@ -666,7 +887,10 @@
   }
 
   function renderHistory() {
+    renderSidebarFolders();
+    renderSidebarHistory();
     renderArchiveFoldersBar();
+
     const list = $('historyList');
     const countBadge = $('archiveCountBadge');
     if (!list) return;
@@ -689,7 +913,7 @@
     }
 
     if (!filtered.length) {
-      list.innerHTML = '<div class="sj-history-item">لا توجد حوارات مطابقة في هذا الدفتر.</div>';
+      list.innerHTML = '<div class="sj-mini-note">لا توجد محادثات مطابقة في هذا الدفتر.</div>';
       return;
     }
 
@@ -706,36 +930,60 @@
       .map((h) => {
         const realIdx = state.history.findIndex((x) => x.id === h.id);
         return `
-      <div class="sj-history-item">
-        <div class="sj-history-meta" style="gap:8px;flex-wrap:wrap;">
-          <div>
-            <strong>${h.pinned ? '📌 ' : ''}${escapeHtml(h.title)}</strong>
-            <div class="sj-sub">${escapeHtml(h.time)} • <span class="sj-badge">${escapeHtml(h.folder || 'عام')}</span></div>
+      <article class="sj-archive-card">
+        <div>
+          <div class="sj-archive-card-top">
+            <div>
+              <h3 class="sj-archive-card-title">${h.pinned ? '📌 ' : ''}${escapeHtml(h.title)}</h3>
+              <div class="sj-archive-card-meta">${escapeHtml(h.time)} • <span class="sj-badge">${escapeHtml(h.folder || 'عام')}</span></div>
+            </div>
+            <select data-move-folder-idx="${realIdx}" style="padding:4px 6px;border-radius:8px;border:1px solid #cbd5e1;font-size:12px;">
+              ${folderOptionsHtml(h.folder)}
+            </select>
           </div>
-          <select data-move-folder-idx="${realIdx}" style="padding:4px 8px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;">
-            ${folderOptionsHtml(h.folder)}
-          </select>
+          ${h.summary ? `<div class="sj-archive-card-snippet" style="margin-top:8px;">${escapeHtml(String(h.summary).slice(0, 320))}</div>` : ''}
         </div>
-        ${h.summary ? `<div class="sj-code-box sj-small-box">${escapeHtml(String(h.summary).slice(0, 420))}</div>` : ''}
-        <div class="sj-actions" style="flex-wrap:wrap;">
-          <button type="button" data-restore-idx="${realIdx}" class="sj-btn sj-btn-ghost">استعادة</button>
-          <button type="button" data-pin-idx="${realIdx}" class="sj-btn sj-btn-ghost">${h.pinned ? 'إلغاء التثبيت' : 'تثبيت'}</button>
-          <button type="button" data-export-idx="${realIdx}" class="sj-btn sj-btn-ghost">تصدير MD</button>
-          <button type="button" data-delete-idx="${realIdx}" class="sj-btn sj-btn-ghost">حذف</button>
+        <div class="sj-archive-card-actions">
+          <button type="button" data-restore-idx="${realIdx}" class="sj-btn sj-btn-primary sj-btn-sm">فتح</button>
+          <button type="button" data-pin-idx="${realIdx}" class="sj-btn sj-btn-ghost sj-btn-sm">${h.pinned ? 'إلغاء التثبيت' : 'تثبيت'}</button>
+          <button type="button" data-export-idx="${realIdx}" class="sj-btn sj-btn-ghost sj-btn-sm">MD</button>
+          <button type="button" data-delete-idx="${realIdx}" class="sj-btn sj-btn-ghost sj-btn-sm">حذف</button>
         </div>
-      </div>
+      </article>
     `;
       })
       .join('');
   }
 
+  function restoreSessionByIndex(idx) {
+    const item = state.history[idx];
+    if (!item) return;
+    state.activeSessionId = item.id;
+    switchView('workspace');
+    hideEmptyHeroIfActive();
+    if ($('unifiedResultCard')) $('unifiedResultCard').classList.remove('hidden');
+    if ($('unifiedResultTitle')) $('unifiedResultTitle').textContent = `🗂️ ${item.title}`;
+    if ($('unifiedOutput')) $('unifiedOutput').textContent = item.summary || item.title || '';
+    renderSidebarHistory();
+    setStatus(`تم فتح "${item.title}" من الأرشيف.`);
+  }
+
   function renderResponses(responses) {
     const box = $('modelsOutputList');
+    const secCard = $('modelsSectionCard');
+    const countBadge = $('modelsCountBadge');
     if (!box) return;
+
     if (!Array.isArray(responses) || !responses.length) {
-      box.innerHTML = '<div class="sj-model-item">لا توجد ردود فردية لعرضها.</div>';
+      if (secCard) secCard.classList.add('hidden');
+      box.innerHTML = '';
       return;
     }
+
+    if (secCard) secCard.classList.remove('hidden');
+    const okCount = responses.filter((r) => r.ok).length;
+    if (countBadge) countBadge.textContent = `${okCount} / ${responses.length} رد`;
+
     box.innerHTML = responses
       .map((r) => {
         const display = r.ok ? formatModelText(r.text) : r.error || 'لم يشارك';
@@ -743,7 +991,7 @@
         return `
       <div class="sj-model-item">
         <strong>${escapeHtml(r.provider || r.id || 'نموذج')} ${r.ok ? '✓' : '✗'}${escapeHtml(timeTag)}</strong>
-        <div class="sj-code-box sj-small-box">${escapeHtml(display)}</div>
+        <div class="sj-prose-box">${escapeHtml(display)}</div>
       </div>
     `;
       })
@@ -761,7 +1009,9 @@
   async function handleRunChatQuestion() {
     const rawPrompt = ($('promptInput') && $('promptInput').value) || '';
     const combinedPrompt = buildPromptWithMedia(buildChatTranscript(rawPrompt));
-    const attachedFiles = state.attachedFileName
+    const attachedFiles = state.attachedFiles.length
+      ? state.attachedFiles.map((f) => ({ name: f.name, content: f.content }))
+      : state.attachedFileName
       ? [{ name: state.attachedFileName, content: state.attachedFileText }]
       : [];
 
@@ -770,6 +1020,7 @@
       return;
     }
 
+    hideEmptyHeroIfActive();
     if ($('unifiedResultTitle')) {
       $('unifiedResultTitle').textContent = '💬 المحادثة والأسئلة';
     }
@@ -777,7 +1028,7 @@
     await renderCleanCode('', '');
 
     startThinkingTimer();
-    setStatus('جاري إرسال السؤال إلى النماذج وحساب مدة التفكير...');
+    setStatus('جاري إرسال السؤال إلى النماذج...');
 
     const result =
       typeof C.runCouncilQuery === 'function'
@@ -807,6 +1058,7 @@
 
     if (rawPrompt.trim()) {
       state.chatMessages.push({ role: 'user', text: rawPrompt.trim() });
+      if ($('promptInput')) $('promptInput').value = '';
     }
     if (firstOk) {
       state.chatMessages.push({ role: 'assistant', text: replyText.slice(0, 800) });
@@ -857,6 +1109,194 @@
     return repairedCode;
   }
 
+  async function commandIncompleteMember(memberName) {
+    if (typeof C.runCouncilQuery !== 'function') {
+      setStatus('CouncilClient غير متوفر.');
+      return;
+    }
+    const cleanMember = String(memberName || '').trim();
+    const rawPrompt = ($('promptInput') && $('promptInput').value) || '';
+    const attachedFiles = state.attachedFiles.length
+      ? state.attachedFiles.map((f) => ({ name: f.name, content: f.content }))
+      : state.attachedFileName
+      ? [{ name: state.attachedFileName, content: state.attachedFileText }]
+      : [];
+
+    const prevOkReports = Array.isArray(state.lastJudgeData?.responses)
+      ? state.lastJudgeData.responses
+          .filter((r) => r.ok && r.text)
+          .map((r) => `[${r.provider}]: ${String(r.text).slice(0, 900)}`)
+          .join('\n\n')
+      : '';
+
+    const directivePrompt = [
+      `أمر إلزامي للعضو (${cleanMember}) الذي لم يتم فحصه في الجولة السابقة: أتمّ الفحص فوراً وأعطِ رأيك الكامل ونسخة كود نظيفة ومكتملة بدون أي قطع أو اختصار.`,
+      rawPrompt ? `الطلب الأصلي:\n${rawPrompt}` : '',
+      prevOkReports ? `ملخص ردود الأعضاء السابقين:\n${prevOkReports}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    startThinkingTimer();
+    setStatus(`📣 جاري توجيه أمر إتمام الفحص إلى ${cleanMember}...`);
+
+    const followUp = await C.runCouncilQuery({
+      prompt: directivePrompt,
+      mode: 'code',
+      providers: state.selectedProviders,
+      fileContext: state.attachedAnalysis,
+      files: attachedFiles
+    });
+
+    stopThinkingTimer(true);
+
+    const existingResponses = Array.isArray(state.lastJudgeData?.responses)
+      ? [...state.lastJudgeData.responses]
+      : [];
+    const newOkList = Array.isArray(followUp?.responses) ? followUp.responses.filter((r) => r.ok && r.text) : [];
+
+    if (newOkList.length) {
+      const targetIdx = existingResponses.findIndex(
+        (m) => String(m.provider || '').toLowerCase() === cleanMember.toLowerCase()
+      );
+      const promoted = {
+        ...newOkList[0],
+        provider: `${cleanMember} (مُكمّل بأمر مباشر)`
+      };
+      if (targetIdx >= 0) {
+        existingResponses[targetIdx] = promoted;
+      } else {
+        existingResponses.push(promoted);
+      }
+    }
+
+    const mergedJudgeData = {
+      ...(state.lastJudgeData || {}),
+      ok: existingResponses.some((r) => r.ok) || Boolean(followUp?.ok),
+      responses: existingResponses,
+      raw: {
+        ...(state.lastJudgeData?.raw || {}),
+        verdict: {
+          ...(state.lastJudgeData?.raw?.verdict || {}),
+          clean_code:
+            followUp?.raw?.verdict?.clean_code ||
+            state.lastJudgeData?.raw?.verdict?.clean_code ||
+            ''
+        }
+      }
+    };
+
+    state.lastJudgeData = mergedJudgeData;
+    renderResponses(mergedJudgeData.responses);
+    renderProcessParticipants();
+
+    const followUpClean = String(followUp?.raw?.verdict?.clean_code || '').trim();
+    if (followUpClean) {
+      await renderCleanCode(followUpClean, state.attachedFileName || 'fixed-code.js');
+    }
+
+    setStatus(
+      newOkList.length
+        ? `✅ أتمّ ${cleanMember} استجابة الأمر وأضاف تقريره.`
+        : `⚠️ لم يستجب ${cleanMember} ضمن المهلة.`
+    );
+  }
+
+  async function extractFinalConsensusVersion() {
+    if (typeof C.runCouncilQuery !== 'function') {
+      setStatus('CouncilClient غير متوفر.');
+      return;
+    }
+
+    const incompleteList = getIncompleteMemberNames(state.lastJudgeData);
+    if (incompleteList.length) {
+      setStatus(`⚡ جاري حث الأعضاء غير المكتملين (${incompleteList.join('، ')}) قبل استخراج النسخة بالإجماع...`);
+      for (const missingName of incompleteList.slice(0, 3)) {
+        await commandIncompleteMember(missingName);
+      }
+    }
+
+    const members = Array.isArray(state.lastJudgeData?.responses)
+      ? state.lastJudgeData.responses.filter((r) => r.ok && r.text)
+      : [];
+    if (!members.length) {
+      setStatus('لا توجد ردود مشاركة لاستخراج النسخة بالإجماع منها.');
+      return;
+    }
+
+    const rawPrompt = ($('promptInput') && $('promptInput').value) || '';
+    const attachedFiles = state.attachedFiles.length
+      ? state.attachedFiles.map((f) => ({ name: f.name, content: f.content }))
+      : state.attachedFileName
+      ? [{ name: state.attachedFileName, content: state.attachedFileText }]
+      : [];
+
+    const councilSummary = members
+      .map((m, idx) => `--- عضو ${idx + 1}: ${m.provider} ---\n${String(m.text).slice(0, 1400)}`)
+      .join('\n\n');
+
+    const consensusPrompt = [
+      'بناءً على آراء جميع الأعضاء المشاركين أدناه، استخرج "النسخة الأخيرة بالإجماع" الكاملة والموحدة والمتفق عليها، واكتب الكود النهائي كاملاً ومكتملاً بدون أي نقص أو اختصار داخل clean_code، مع توضيح نقاط الإجماع في detailed_report:',
+      rawPrompt ? `الطلب الأصلي:\n${rawPrompt}` : '',
+      state.lastCleanCode ? `النسخة المرشحة الحالية:\n${state.lastCleanCode.slice(0, 2800)}` : '',
+      `ردود الأعضاء المشاركين (${members.length}):\n${councilSummary}`
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    state.autoRepairAttemptedForCurrentRun = false;
+    startThinkingTimer();
+    setStatus('🤝 جاري صياغة النسخة الأخيرة بالإجماع...');
+
+    const consensusRes = await C.runCouncilQuery({
+      prompt: consensusPrompt,
+      mode: 'code',
+      providers: state.selectedProviders,
+      fileContext: state.attachedAnalysis,
+      files: attachedFiles
+    });
+
+    stopThinkingTimer(true);
+
+    const consensusText =
+      consensusRes?.unified ||
+      (typeof A.synthesizeJudgeResponses === 'function' ? A.synthesizeJudgeResponses(consensusRes.responses) : '') ||
+      '';
+
+    if (consensusText) {
+      if ($('unifiedResultCard')) $('unifiedResultCard').classList.remove('hidden');
+      if ($('unifiedOutput')) $('unifiedOutput').textContent = consensusText;
+    }
+
+    const consensusCode = String(
+      consensusRes?.raw?.verdict?.clean_code || state.lastCleanCode || ''
+    ).trim();
+    const targetFileName = state.attachedFileName || state.lastCleanFileName || 'fixed-code.js';
+
+    if (consensusCode) {
+      let proof = await renderCleanCode(consensusCode, targetFileName);
+      if (proof && !proof.ok) {
+        const repaired = await attemptAutoRepairCleanCode(
+          consensusCode,
+          targetFileName,
+          proof.errors || [],
+          rawPrompt,
+          attachedFiles
+        );
+        if (repaired) {
+          proof = await renderCleanCode(repaired, targetFileName);
+        }
+      }
+      if (proof && proof.ok) {
+        setStatus('✅ تم استخراج النسخة الأخيرة بالإجماع واجتازت التشغيل الصامت.');
+      } else {
+        setStatus('⛔ تم إعداد نسخة الإجماع لكنها لم تجتز التشغيل الصامت بعد.');
+      }
+    } else {
+      setStatus('تم استخراج خلاصة الإجماع من الأعضاء المشاركين.');
+    }
+  }
+
   async function handlePushCleanCode() {
     if (!GH || typeof GH.pushFile !== 'function') {
       setGhStatus('وحدة github-sync.js غير متوفرة.');
@@ -886,7 +1326,7 @@
     const res = await GH.pushFile({
       path: rawPath,
       content: state.lastCleanCode,
-      message: commitMsg || `Smart Judge v3.8: verified update ${rawPath}`,
+      message: commitMsg || `Smart Judge v4.0: verified update ${rawPath}`,
       customCfg: cfg
     });
 
@@ -904,7 +1344,95 @@
     }
   }
 
+  function resetCurrentWorkspace() {
+    stopThinkingTimer(false);
+    if ($('promptInput')) $('promptInput').value = '';
+    if ($('unifiedOutput')) $('unifiedOutput').textContent = '';
+    if ($('unifiedResultCard')) $('unifiedResultCard').classList.add('hidden');
+    if ($('crossExamCard')) $('crossExamCard').classList.add('hidden');
+    if ($('cleanCodeCard')) $('cleanCodeCard').classList.add('hidden');
+    if ($('modelsSectionCard')) $('modelsSectionCard').classList.add('hidden');
+    if ($('modelsOutputList')) $('modelsOutputList').innerHTML = '';
+    state.activeSessionId = null;
+    state.lastCleanCode = '';
+    state.lastJudgeData = null;
+    state.lastSandboxProof = null;
+    state.lastCleanCodeApproved = false;
+    state.autoRepairAttemptedForCurrentRun = false;
+    state.chatMessages = [];
+    applyCleanCodeGateButtons(false);
+    renderProcessParticipants();
+    renderSidebarHistory();
+    showEmptyHero();
+    setStatus('جاهز لمحادثة أو فحص جديد.');
+  }
+
   function bindEvents() {
+    /* Sidebar & Navigation */
+    if ($('openSidebarBtn')) {
+      $('openSidebarBtn').addEventListener('click', () => setSidebarOpen(true));
+    }
+    if ($('closeSidebarBtn')) {
+      $('closeSidebarBtn').addEventListener('click', () => setSidebarOpen(false));
+    }
+    if ($('sidebarBackdrop')) {
+      $('sidebarBackdrop').addEventListener('click', () => setSidebarOpen(false));
+    }
+
+    document.querySelectorAll('[data-nav-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchView(btn.getAttribute('data-nav-view') || 'workspace');
+      });
+    });
+
+    if ($('backToWorkspaceBtn')) {
+      $('backToWorkspaceBtn').addEventListener('click', () => switchView('workspace'));
+    }
+
+    if ($('newChatSidebarBtn')) {
+      $('newChatSidebarBtn').addEventListener('click', () => {
+        resetCurrentWorkspace();
+        switchView('workspace');
+      });
+    }
+
+    if ($('toggleNewFolderBtn')) {
+      $('toggleNewFolderBtn').addEventListener('click', () => {
+        const box = $('newFolderInlineBox');
+        if (box) box.classList.toggle('hidden');
+      });
+    }
+
+    /* Top Drawers */
+    if ($('openProvidersDrawerBtn')) {
+      $('openProvidersDrawerBtn').addEventListener('click', () => toggleTopDrawer('providersDrawer'));
+    }
+    if ($('openGithubDrawerBtn')) {
+      $('openGithubDrawerBtn').addEventListener('click', () => toggleTopDrawer('githubDrawer'));
+    }
+    if ($('openWebhookDrawerBtn')) {
+      $('openWebhookDrawerBtn').addEventListener('click', () => toggleTopDrawer('webhookDrawer'));
+    }
+    document.querySelectorAll('[data-close-drawer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-close-drawer');
+        if (id && $(id)) $(id).classList.add('hidden');
+      });
+    });
+
+    /* Quick Prompt Chips */
+    document.querySelectorAll('[data-quick-prompt]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const txt = btn.getAttribute('data-quick-prompt') || '';
+        const inp = $('promptInput');
+        if (inp) {
+          inp.value = txt;
+          inp.focus();
+        }
+      });
+    });
+
+    /* Providers */
     if ($('providersBar')) {
       $('providersBar').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-pid]');
@@ -922,12 +1450,30 @@
       });
     }
 
+    /* Incomplete Members & Consensus */
+    if ($('incompleteMemberButtons')) {
+      $('incompleteMemberButtons').addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-cmd-member]');
+        if (!btn) return;
+        const memberName = btn.getAttribute('data-cmd-member') || '';
+        if (memberName) await commandIncompleteMember(memberName);
+      });
+    }
+
+    if ($('extractConsensusFinalBtn')) {
+      $('extractConsensusFinalBtn').addEventListener('click', extractFinalConsensusVersion);
+    }
+
+    /* Files & Images */
     if ($('fileInput')) {
       $('fileInput').addEventListener('change', async (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-        const text = await file.text();
-        setAttachedFile(file.name, text);
+        const filesList = Array.from(e.target.files || []);
+        if (!filesList.length) return;
+        for (const file of filesList.slice(0, 25)) {
+          const text = await file.text();
+          addAttachedFile(file.name, text);
+        }
+        setStatus(`تم إرفاق ${Math.min(filesList.length, 25)} ملف.`);
       });
     }
 
@@ -945,12 +1491,13 @@
       });
     }
 
+    /* GitHub Sync */
     if ($('saveGhConfigBtn')) {
       $('saveGhConfigBtn').addEventListener('click', () => {
         if (!GH || typeof GH.saveConfig !== 'function') return;
         const saved = GH.saveConfig(readGhFormConfig());
         refreshGhBadge();
-        setGhStatus(`💾 تم حفظ إعدادات GitHub (${saved.owner}/${saved.repo} @ ${saved.branch}) محلياً على جهازك.`);
+        setGhStatus(`💾 تم حفظ إعدادات GitHub (${saved.owner}/${saved.repo} @ ${saved.branch}) محلياً.`);
       });
     }
 
@@ -960,10 +1507,10 @@
         const cfg = readGhFormConfig();
         const path = (($('ghPathInput') && $('ghPathInput').value) || '').trim();
         if (!path) {
-          setGhStatus('أدخل مسار الملف المراد تنزيله من GitHub (مثال: index.html أو js/app.js).');
+          setGhStatus('أدخل مسار الملف المراد تنزيله من GitHub.');
           return;
         }
-        setGhStatus(`⏳ جاري تنزيل ${path} من ${cfg.owner}/${cfg.repo} (${cfg.branch})...`);
+        setGhStatus(`⏳ جاري تنزيل ${path}...`);
         const res = await GH.pullFile(path, cfg);
         if (res.ok) {
           setAttachedFile(res.path, res.content);
@@ -973,7 +1520,7 @@
             path: res.path
           };
           renderProcessParticipants();
-          setGhStatus(`✅ تم تنزيل ${res.path} (${res.content.split(/\r?\n/).length} سطر) وإرفاقه جاهزاً للفحص.`);
+          setGhStatus(`✅ تم تنزيل ${res.path} (${res.content.split(/\r?\n/).length} سطر).`);
           setStatus(`تم تنزيل ${res.path} من GitHub.`);
         } else {
           setGhStatus(`❌ تعذر التنزيل: ${res.error}`);
@@ -991,11 +1538,12 @@
           setStatus('⛔ لا يمكن رفع نسخة لم تنجح في التشغيل الصامت.');
           return;
         }
-        if ($('githubSyncDetails')) $('githubSyncDetails').open = true;
+        if ($('githubDrawer')) $('githubDrawer').classList.remove('hidden');
         await handlePushCleanCode();
       });
     }
 
+    /* Voice & Actions */
     if ($('voiceBtn')) {
       $('voiceBtn').addEventListener('click', () => {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1008,9 +1556,7 @@
         rec.onresult = (ev) => {
           const spoken = ev.results[0][0].transcript;
           const inp = $('promptInput');
-          if (inp) {
-            inp.value = (inp.value ? inp.value + ' ' : '') + spoken;
-          }
+          if (inp) inp.value = (inp.value ? inp.value + ' ' : '') + spoken;
         };
         rec.start();
       });
@@ -1024,7 +1570,9 @@
       $('runJudgeBtn').addEventListener('click', async () => {
         const rawPrompt = ($('promptInput') && $('promptInput').value) || '';
         const combinedPrompt = buildPromptWithMedia(rawPrompt);
-        const attachedFiles = state.attachedFileName
+        const attachedFiles = state.attachedFiles.length
+          ? state.attachedFiles.map((f) => ({ name: f.name, content: f.content }))
+          : state.attachedFileName
           ? [{ name: state.attachedFileName, content: state.attachedFileText }]
           : [];
 
@@ -1033,8 +1581,9 @@
           return;
         }
 
+        hideEmptyHeroIfActive();
         if ($('unifiedResultTitle')) {
-          $('unifiedResultTitle').textContent = 'التقرير الموحد والأخطاء المرصودة';
+          $('unifiedResultTitle').textContent = '✨ التقرير الموحد والأخطاء المرصودة';
         }
         state.autoRepairAttemptedForCurrentRun = false;
 
@@ -1119,11 +1668,11 @@
       $('rerunSandboxBtn').addEventListener('click', async () => {
         if (!state.lastCleanCode) return;
         const proof = await runSilentSandboxProof(state.lastCleanCode, state.lastCleanFileName);
-        if (proof && proof.ok) {
-          setStatus('✅ نجح إعادة الاختبار الصامت وتم اعتماد النسخة.');
-        } else {
-          setStatus('⛔ ما زالت النسخة مرفوضة لعدم نجاح التشغيل الصامت.');
-        }
+        setStatus(
+          proof && proof.ok
+            ? '✅ نجح إعادة الاختبار الصامت وتم اعتماد النسخة.'
+            : '⛔ ما زالت النسخة مرفوضة لعدم نجاح التشغيل الصامت.'
+        );
       });
     }
 
@@ -1137,7 +1686,7 @@
           await navigator.clipboard.writeText(state.lastCleanCode);
           setStatus('تم نسخ النسخة المعتمدة بالكامل.');
         } catch (_) {
-          setStatus('تعذر النسخ التلقائي — يمكنك التحديد والنسخ من داخل البطاقة.');
+          setStatus('تعذر النسخ التلقائي.');
         }
       });
     }
@@ -1158,19 +1707,40 @@
       });
     }
 
+    /* Archive Search, Folders & Actions */
+    const syncSearchInputs = (val) => {
+      state.searchQuery = val || '';
+      if ($('archiveSearchInput') && $('archiveSearchInput').value !== state.searchQuery) {
+        $('archiveSearchInput').value = state.searchQuery;
+      }
+      if ($('archivePageSearchInput') && $('archivePageSearchInput').value !== state.searchQuery) {
+        $('archivePageSearchInput').value = state.searchQuery;
+      }
+      renderHistory();
+    };
+
     if ($('archiveSearchInput')) {
-      $('archiveSearchInput').addEventListener('input', (e) => {
-        state.searchQuery = e.target.value || '';
-        renderHistory();
-      });
+      $('archiveSearchInput').addEventListener('input', (e) => syncSearchInputs(e.target.value));
+    }
+    if ($('archivePageSearchInput')) {
+      $('archivePageSearchInput').addEventListener('input', (e) => syncSearchInputs(e.target.value));
     }
 
-    if ($('archiveFoldersBar')) {
-      $('archiveFoldersBar').addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-folder]');
+    const handleFolderClick = (e) => {
+      const btn = e.target.closest('[data-folder]');
+      if (!btn) return;
+      state.activeFolder = btn.getAttribute('data-folder') || 'الكل';
+      renderHistory();
+    };
+
+    if ($('archiveFoldersBar')) $('archiveFoldersBar').addEventListener('click', handleFolderClick);
+    if ($('sidebarFoldersList')) $('sidebarFoldersList').addEventListener('click', handleFolderClick);
+
+    if ($('sidebarHistoryList')) {
+      $('sidebarHistoryList').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-side-restore-idx]');
         if (!btn) return;
-        state.activeFolder = btn.getAttribute('data-folder') || 'الكل';
-        renderHistory();
+        restoreSessionByIndex(Number(btn.getAttribute('data-side-restore-idx')));
       });
     }
 
@@ -1185,6 +1755,7 @@
         }
         state.activeFolder = name;
         if (inp) inp.value = '';
+        if ($('newFolderInlineBox')) $('newFolderInlineBox').classList.add('hidden');
         renderHistory();
         setStatus(`تم إنشاء الدفتر "${name}".`);
       });
@@ -1218,13 +1789,7 @@
         const deleteBtn = e.target.closest('[data-delete-idx]');
 
         if (restoreBtn) {
-          const idx = Number(restoreBtn.getAttribute('data-restore-idx'));
-          const item = state.history[idx];
-          if (!item) return;
-          const text = item.summary || item.title || '';
-          if ($('unifiedResultCard')) $('unifiedResultCard').classList.remove('hidden');
-          if ($('unifiedOutput')) $('unifiedOutput').textContent = text;
-          setStatus(`تمت استعادة "${item.title}".`);
+          restoreSessionByIndex(Number(restoreBtn.getAttribute('data-restore-idx')));
         }
 
         if (pinBtn) {
@@ -1280,7 +1845,7 @@
         if (!txt) return;
         try {
           await navigator.clipboard.writeText(txt);
-          setStatus('تم نسخ التقرير الموحد.');
+          setStatus('تم نسخ النتيجة.');
         } catch (_) {}
       });
     }
@@ -1299,24 +1864,7 @@
     }
 
     if ($('clearBtn')) {
-      $('clearBtn').addEventListener('click', () => {
-        stopThinkingTimer(false);
-        if ($('promptInput')) $('promptInput').value = '';
-        if ($('unifiedOutput')) $('unifiedOutput').textContent = '';
-        if ($('unifiedResultCard')) $('unifiedResultCard').classList.add('hidden');
-        if ($('crossExamCard')) $('crossExamCard').classList.add('hidden');
-        if ($('cleanCodeCard')) $('cleanCodeCard').classList.add('hidden');
-        if ($('modelsOutputList')) $('modelsOutputList').innerHTML = '';
-        state.lastCleanCode = '';
-        state.lastJudgeData = null;
-        state.lastSandboxProof = null;
-        state.lastCleanCodeApproved = false;
-        state.autoRepairAttemptedForCurrentRun = false;
-        state.chatMessages = [];
-        applyCleanCodeGateButtons(false);
-        renderProcessParticipants();
-        setStatus('تم بدء محادثة جديدة.');
-      });
+      $('clearBtn').addEventListener('click', resetCurrentWorkspace);
     }
 
     if ($('syncBtn')) {
