@@ -160,7 +160,7 @@
   }
 
   const state = {
-    activeView: 'workspace', // 'workspace' | 'archive'
+    activeView: 'workspace',
     activeSessionId: null,
     selectedProviders: safeReadJson(SELECTED_KEY, ['gemini', 'groq', 'openrouter', 'deepseek', 'cohere']),
     history: normalizeHistoryItems(safeReadJson(STORAGE_KEY, [])),
@@ -175,7 +175,7 @@
     attachedImageName: '',
     attachedImageMime: '',
     attachedImageDataUrl: '',
-    cleanFilesMap: {}, // { [fileName]: { code, proof, approved } }
+    cleanFilesMap: {},
     lastCleanCode: '',
     lastCleanFileName: 'fixed-file.js',
     lastJudgeData: null,
@@ -188,7 +188,6 @@
     lastThinkingDurationMs: 0
   };
 
-  /* Navigation & Drawers */
   function setSidebarOpen(open) {
     const sb = $('appSidebar');
     const bd = $('sidebarBackdrop');
@@ -821,9 +820,7 @@
     const reportBox = $('sandboxReportBox');
 
     if (out) out.textContent = entry.code;
-    const lineCount = String(entry.code || '').split(/
-?
-/).length;
+    const lineCount = String(entry.code || '').split(/\r?\n/).length;
     if (badge) {
       badge.textContent = entry.approved
         ? `${fileName} (${lineCount} سطر) — معتمدة`
@@ -845,13 +842,9 @@
             : `⛔ لم تُعتمد النسخة لأن التشغيل الصامت فشل: ${entry.proof.summary}`
         ];
         if (entry.proof.errors && entry.proof.errors.length) {
-          lines.push('
-الأخطاء التي منعت الاعتماد:
-• ' + entry.proof.errors.join('
-• '));
+          lines.push('\nالأخطاء التي منعت الاعتماد:\n• ' + entry.proof.errors.join('\n• '));
         }
-        reportBox.textContent = lines.join('
-');
+        reportBox.textContent = lines.join('\n');
       }
     } else {
       applyCleanCodeGateButtons(false);
@@ -903,7 +896,6 @@
     if (card) card.classList.remove('hidden');
     if (details) details.open = true;
 
-    // Run silent sandbox verification in background for ALL extracted files
     let passedCount = 0;
     for (const fn of fileNames) {
       const codeStr = state.cleanFilesMap[fn].code;
@@ -935,7 +927,6 @@
     return await processCleanFilesBatch({ clean_code: cleanCode }, [], fileName);
   }
 
-  /* Sidebar + Dedicated Archive Page Rendering */
   function renderSidebarFolders() {
     const list = $('sidebarFoldersList');
     if (!list) return;
@@ -1464,7 +1455,7 @@
     const res = await GH.pushFile({
       path: rawPath,
       content: state.lastCleanCode,
-      message: commitMsg || `Smart Judge v4.0: verified update ${rawPath}`,
+      message: commitMsg || `Smart Judge v4.3: verified update ${rawPath}`,
       customCfg: cfg
     });
 
@@ -1492,6 +1483,7 @@
     if ($('modelsSectionCard')) $('modelsSectionCard').classList.add('hidden');
     if ($('modelsOutputList')) $('modelsOutputList').innerHTML = '';
     state.activeSessionId = null;
+    state.cleanFilesMap = {};
     state.lastCleanCode = '';
     state.lastJudgeData = null;
     state.lastSandboxProof = null;
@@ -1499,12 +1491,12 @@
     state.autoRepairAttemptedForCurrentRun = false;
     state.chatMessages = [];
     applyCleanCodeGateButtons(false);
+    renderCleanFilesTabs();
     renderProcessParticipants();
     renderSidebarHistory();
     showEmptyHero();
     setStatus('جاهز لمحادثة أو فحص جديد.');
   }
-
 
   function setConnectorsStatus(msg) {
     const el = $('connectorsStatusBox');
@@ -1533,7 +1525,6 @@
   }
 
   function bindEvents() {
-    /* Sidebar & Navigation */
     if ($('openSidebarBtn')) {
       $('openSidebarBtn').addEventListener('click', () => setSidebarOpen(true));
     }
@@ -1568,12 +1559,14 @@
       });
     }
 
-    /* Top Drawers */
     if ($('openProvidersDrawerBtn')) {
       $('openProvidersDrawerBtn').addEventListener('click', () => toggleTopDrawer('providersDrawer'));
     }
     if ($('openGithubDrawerBtn')) {
       $('openGithubDrawerBtn').addEventListener('click', () => toggleTopDrawer('githubDrawer'));
+    }
+    if ($('openConnectorsDrawerBtn')) {
+      $('openConnectorsDrawerBtn').addEventListener('click', () => toggleTopDrawer('connectorsDrawer'));
     }
     if ($('openWebhookDrawerBtn')) {
       $('openWebhookDrawerBtn').addEventListener('click', () => toggleTopDrawer('webhookDrawer'));
@@ -1585,7 +1578,6 @@
       });
     });
 
-    /* Quick Prompt Chips */
     document.querySelectorAll('[data-quick-prompt]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const txt = btn.getAttribute('data-quick-prompt') || '';
@@ -1597,7 +1589,6 @@
       });
     });
 
-    /* Providers */
     if ($('providersBar')) {
       $('providersBar').addEventListener('click', (e) => {
         const btn = e.target.closest('[data-pid]');
@@ -1611,7 +1602,10 @@
           state.selectedProviders.push(pid);
         }
         saveState();
-      
+        renderProviders();
+      });
+    }
+
     if ($('cleanFilesTabsBar')) {
       $('cleanFilesTabsBar').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-clean-tab]');
@@ -1619,11 +1613,6 @@
         const fn = btn.getAttribute('data-clean-tab') || '';
         if (fn) await selectCleanFileTab(fn);
       });
-    }
-
-
-    if ($('openConnectorsDrawerBtn')) {
-      $('openConnectorsDrawerBtn').addEventListener('click', () => toggleTopDrawer('connectorsDrawer'));
     }
 
     if ($('saveConnectorsBtn')) {
@@ -1692,11 +1681,6 @@
       });
     }
 
-  renderProviders();
-      });
-    }
-
-    /* Incomplete Members & Consensus */
     if ($('incompleteMemberButtons')) {
       $('incompleteMemberButtons').addEventListener('click', async (e) => {
         const btn = e.target.closest('[data-cmd-member]');
@@ -1710,7 +1694,6 @@
       $('extractConsensusFinalBtn').addEventListener('click', extractFinalConsensusVersion);
     }
 
-    /* Files & Images */
     if ($('fileInput')) {
       $('fileInput').addEventListener('change', async (e) => {
         const filesList = Array.from(e.target.files || []);
@@ -1748,7 +1731,6 @@
       });
     }
 
-    /* GitHub Sync */
     if ($('saveGhConfigBtn')) {
       $('saveGhConfigBtn').addEventListener('click', () => {
         if (!GH || typeof GH.saveConfig !== 'function') return;
@@ -1800,7 +1782,6 @@
       });
     }
 
-    /* Voice & Actions */
     if ($('voiceBtn')) {
       $('voiceBtn').addEventListener('click', () => {
         const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1973,7 +1954,6 @@
       });
     }
 
-    /* Archive Search, Folders & Actions */
     const syncSearchInputs = (val) => {
       state.searchQuery = val || '';
       if ($('archiveSearchInput') && $('archiveSearchInput').value !== state.searchQuery) {
