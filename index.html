@@ -2,181 +2,322 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Smart Judge v3.8 — بوابة التشغيل الصامت الصارمة والإصلاح التلقائي</title>
-  <link rel="stylesheet" href="./style.css?v=12" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>Smart Judge v4.0 — مجلس التدقيق الذكي</title>
+  <link rel="stylesheet" href="./style.css?v=14" />
 </head>
 <body>
-  <header class="sj-header">
-    <div class="sj-container sj-header-row">
-      <div>
-        <h1>Smart Judge</h1>
-        <p class="sj-sub">فحص متوازي + محكمة التناقضات + بوابة تشغيل صامت + إصلاح تلقائي + GitHub</p>
-        <span id="appVersionBadge" class="sj-badge" style="display:inline-block;margin-top:6px;">الإصدار: v3.8 — بوابة التشغيل الصامت الصارمة والإصلاح التلقائي</span>
-      </div>
-      <div class="sj-actions">
-        <button id="syncBtn" type="button" class="sj-btn sj-btn-ghost">مزامنة سحابية</button>
-        <button id="clearBtn" type="button" class="sj-btn sj-btn-ghost">محادثة جديدة</button>
-      </div>
-    </div>
-  </header>
+  <!-- Sidebar Drawer Backdrop (Mobile) -->
+  <div id="sidebarBackdrop" class="sj-backdrop hidden"></div>
 
-  <main class="sj-container sj-main">
-    <section class="sj-card">
-      <div class="sj-section-head">
-        <h2>المزودون والنماذج المتاحة</h2>
-        <span id="activeProvidersCount" class="sj-badge">0 مزود نشط</span>
-      </div>
-      <div id="providersBar" class="sj-providers-grid"></div>
-    </section>
-
-    <section id="processParticipantsCard" class="sj-card">
-      <div class="sj-section-head">
-        <h2>👥 المشاركون في كل عملية</h2>
-        <span id="participantsSummaryBadge" class="sj-badge">بانتظار عملية</span>
-      </div>
-      <div id="processParticipantsBody" style="display:grid;gap:10px;margin-top:8px;">
-        <div class="sj-code-box sj-small-box">
-          <strong>1. التحكيم / المحادثة:</strong> لم يُنفّذ بعد.
-        </div>
-        <div class="sj-code-box sj-small-box">
-          <strong>2. محكمة التناقضات:</strong> لم يُنفّذ بعد.
-        </div>
-        <div class="sj-code-box sj-small-box">
-          <strong>3. النسخة النظيفة والتشغيل الصامت:</strong> لم يُنفّذ بعد.
-        </div>
-      </div>
-    </section>
-
-    <section class="sj-card">
-      <div class="sj-section-head">
-        <h2>السؤال أو المحادثة أو الكود أو الملف أو الصورة</h2>
-        <div class="sj-actions" style="gap:6px;flex-wrap:wrap;">
-          <label class="sj-file-label">
-            <span>رفع ملف</span>
-            <input id="fileInput" type="file" hidden />
-          </label>
-          <label class="sj-file-label">
-            <span>🖼️ رفع صورة</span>
-            <input id="imageInput" type="file" accept="image/*" hidden />
-          </label>
-        </div>
-      </div>
-      <div id="attachedFileBox" class="sj-file-chip hidden"></div>
-      <div id="attachedImageBox" class="sj-file-chip hidden" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;"></div>
-      <textarea id="promptInput" rows="5" placeholder="اكتب سؤالك، أو ابدأ محادثة عادية، أو الصق الكود هنا..."></textarea>
-      <div class="sj-toolbar" style="flex-wrap:wrap;gap:8px;">
-        <button id="voiceBtn" type="button" class="sj-btn sj-btn-ghost">تحدث صوتيا</button>
-        <button id="runChatBtn" type="button" class="sj-btn sj-btn-ghost">💬 محادثة وطرح أسئلة</button>
-        <button id="runJudgeBtn" type="button" class="sj-btn sj-btn-primary">إطلاق التحكيم الموحد</button>
-      </div>
-      <p id="statusText" class="sj-status">جاهز للفحص والمحادثة. <span id="thinkingTimerBadge" class="sj-badge" style="margin-right:6px;">⏱️ مدة التفكير: 0.0ث</span></p>
-    </section>
-
-    <section id="githubSyncCard" class="sj-card">
-      <details id="githubSyncDetails">
-        <summary style="cursor:pointer;font-weight:700;list-style:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-          <span>🐙 ربط التنزيل والرفع المباشر مع GitHub</span>
-          <span id="ghConnectionBadge" class="sj-badge">غير مضبوط</span>
-        </summary>
-        <div style="display:grid;gap:10px;margin-top:12px;">
-          <input id="ghOwnerInput" type="text" placeholder="اسم المالك (مثال: jabeurj011-ship-it)" />
-          <input id="ghRepoInput" type="text" placeholder="اسم المستودع (مثال: smart-judge)" />
-          <input id="ghBranchInput" type="text" placeholder="الفرع (مثال: main)" />
-          <input id="ghTokenInput" type="password" placeholder="GitHub Token (محلي على جهازك فقط للرفع)" />
-          <input id="ghPathInput" type="text" placeholder="مسار الملف (مثال: app.js أو js/app.js)" />
-          <input id="ghCommitMsgInput" type="text" placeholder="رسالة التحديث (اختياري)" />
-          <div class="sj-actions" style="flex-wrap:wrap;">
-            <button id="saveGhConfigBtn" type="button" class="sj-btn sj-btn-ghost">حفظ الإعدادات</button>
-            <button id="pullGhFileBtn" type="button" class="sj-btn sj-btn-ghost">⬇️ تنزيل الملف للفحص</button>
-            <button id="pushCleanCodeGhBtn" type="button" class="sj-btn sj-btn-primary">⬆️ رفع النسخة النظيفة إلى GitHub</button>
+  <div class="sj-app-shell">
+    <!-- Collapsible Gemini/ChatGPT-style Sidebar -->
+    <aside id="appSidebar" class="sj-sidebar" aria-label="القائمة الجانبية والأرشيف">
+      <div class="sj-sidebar-top">
+        <div class="sj-brand-row">
+          <div class="sj-brand-logo">⚖️</div>
+          <div class="sj-brand-meta">
+            <strong>Smart Judge</strong>
+            <span>v4.0 Pro Council</span>
           </div>
-          <div id="ghSyncStatusBox" class="sj-code-box sj-small-box">أدخل بيانات المستودع ومسار الملف للتنزيل المباشر أو رفع النسخة النظيفة بعد الفحص (يُشترط نجاح التشغيل الصامت للرفع).</div>
+          <button id="closeSidebarBtn" type="button" class="sj-icon-btn sj-mobile-only" title="إغلاق القائمة">✕</button>
         </div>
-      </details>
-    </section>
 
-    <section id="crossExamCard" class="sj-card hidden">
-      <div class="sj-section-head">
-        <h2>⚖️ محكمة التناقضات والاستجواب المتبادل</h2>
-        <span id="crossExamBadge" class="sj-badge">جاهز</span>
-      </div>
-      <div id="crossExamOutput" class="sj-code-box"></div>
-    </section>
+        <button id="newChatSidebarBtn" type="button" class="sj-new-chat-btn">
+          <span>＋</span>
+          <span>محادثة / فحص جديد</span>
+        </button>
 
-    <section id="cleanCodeCard" class="sj-card hidden">
-      <details id="cleanCodeDetails">
-        <summary style="cursor:pointer;font-weight:700;list-style:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-          <span>🛠️ النسخة الجديدة النظيفة والمصححة</span>
-          <span style="display:flex;gap:6px;flex-wrap:wrap;">
-            <span id="sandboxStatusBadge" class="sj-badge">جاري الاختبار...</span>
-            <span id="cleanCodeFileBadge" class="sj-badge">بانتظار الاعتماد</span>
-          </span>
-        </summary>
-        <div id="sandboxReportBox" class="sj-code-box sj-small-box" style="margin:10px 0;">جاري التحقق بالتشغيل الصامت...</div>
-        <div class="sj-actions" style="margin:10px 0;flex-wrap:wrap;">
-          <button id="copyCleanCodeBtn" type="button" class="sj-btn sj-btn-primary">نسخ الكود كاملاً</button>
-          <button id="downloadCleanCodeBtn" type="button" class="sj-btn sj-btn-ghost">تنزيل الملف</button>
-          <button id="pushCleanCodeFromCardBtn" type="button" class="sj-btn sj-btn-ghost">⬆️ رفع إلى GitHub</button>
-          <button id="rerunSandboxBtn" type="button" class="sj-btn sj-btn-ghost">🔄 إعادة الاختبار الصامت</button>
-        </div>
-        <pre id="cleanCodeOutput" class="sj-code-box" dir="ltr" style="text-align:left;overflow-x:auto;white-space:pre;"></pre>
-      </details>
-    </section>
-
-    <section id="unifiedResultCard" class="sj-card hidden">
-      <div class="sj-section-head">
-        <h2 id="unifiedResultTitle">النتيجة الموحدة والرد</h2>
-        <button id="copyUnifiedBtn" type="button" class="sj-btn sj-btn-ghost">نسخ</button>
-      </div>
-      <div id="unifiedOutput" class="sj-code-box"></div>
-    </section>
-
-    <section class="sj-card">
-      <div class="sj-section-head">
-        <h2>ردود النماذج الفردية</h2>
-      </div>
-      <div id="modelsOutputList" class="sj-models-list"></div>
-    </section>
-
-    <section class="sj-card">
-      <div class="sj-section-head">
-        <h2>اختبار وكيل البريد والرسائل (social-webhook)</h2>
-      </div>
-      <div class="sj-webhook-form">
-        <input id="webhookSender" type="text" placeholder="المرسل أو البريد (مثال: test@example.com)" />
-        <input id="webhookMessage" type="text" placeholder="نص الرسالة الواردة لاختبار الرد التلقائي..." />
-        <button id="testWebhookBtn" type="button" class="sj-btn sj-btn-primary">اختبار الوكيل</button>
-      </div>
-      <div id="webhookOutput" class="sj-code-box sj-small-box">بانتظار الاختبار...</div>
-    </section>
-
-    <section id="archiveSectionCard" class="sj-card">
-      <div class="sj-section-head">
-        <h2>🗂️ أرشيف الحوارات والدفاتر</h2>
-        <span id="archiveCountBadge" class="sj-badge">0 حوار</span>
-      </div>
-
-      <div style="display:grid;gap:8px;margin-bottom:10px;">
-        <input id="archiveSearchInput" type="text" placeholder="🔍 بحث في الحوارات المؤرشفة..." />
-        <div id="archiveFoldersBar" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <input id="newArchiveFolderInput" type="text" placeholder="اسم دفتر أو مشروع جديد..." style="flex:1;min-width:160px;" />
-          <button id="addArchiveFolderBtn" type="button" class="sj-btn sj-btn-ghost">+ دفتر جديد</button>
-          <button id="saveCurrentToArchiveBtn" type="button" class="sj-btn sj-btn-ghost">📌 أرشفة الحوار الحالي</button>
+        <div class="sj-sidebar-search">
+          <span class="sj-search-icon">🔍</span>
+          <input id="archiveSearchInput" type="text" placeholder="ابحث في المحادثات..." />
         </div>
       </div>
 
-      <div id="historyList" class="sj-history-list"></div>
-    </section>
-  </main>
+      <!-- View Switcher Tabs inside Sidebar -->
+      <nav class="sj-sidebar-nav" aria-label="التنقل الرئيسي">
+        <button type="button" data-nav-view="workspace" class="sj-nav-item active">
+          <span>💬</span>
+          <span>مساحة العمل والتحكيم</span>
+        </button>
+        <button type="button" data-nav-view="archive" class="sj-nav-item">
+          <span>🗂️</span>
+          <span>صفحة أرشيف المحادثات</span>
+          <span id="archiveTotalPill" class="sj-pill-count">0</span>
+        </button>
+      </nav>
 
-  <script src="./config.js?v=12"></script>
-  <script src="./smart-analyzer.js?v=12"></script>
-  <script src="./archive-sync.js?v=12"></script>
-  <script src="./sandbox-runner.js?v=12"></script>
-  <script src="./github-sync.js?v=12"></script>
-  <script src="./council-client.js?v=12"></script>
-  <script src="./app.js?v=12"></script>
+      <!-- Notebooks / Projects Section (Gemini-style) -->
+      <div class="sj-sidebar-section">
+        <div class="sj-sidebar-section-head">
+          <span>دفاتر المشاريع</span>
+          <button id="toggleNewFolderBtn" type="button" class="sj-icon-btn" title="دفتر جديد">＋</button>
+        </div>
+        <div id="newFolderInlineBox" class="sj-inline-folder hidden">
+          <input id="newArchiveFolderInput" type="text" placeholder="اسم الدفتر..." />
+          <button id="addArchiveFolderBtn" type="button" class="sj-btn-xs">إضافة</button>
+        </div>
+        <div id="sidebarFoldersList" class="sj-folders-list"></div>
+      </div>
+
+      <!-- Recent & Pinned Conversations (ChatGPT-style) -->
+      <div class="sj-sidebar-section sj-sidebar-scroll">
+        <div class="sj-sidebar-section-head">
+          <span>المحادثات المؤرشفة</span>
+          <button id="syncBtn" type="button" class="sj-icon-btn" title="مزامنة سحابية">☁️</button>
+        </div>
+        <div id="sidebarHistoryList" class="sj-sidebar-history"></div>
+      </div>
+
+      <div class="sj-sidebar-footer">
+        <button id="saveCurrentToArchiveBtn" type="button" class="sj-btn sj-btn-ghost sj-full-btn">
+          <span>📌</span>
+          <span>أرشفة الجلسة الحالية</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Area -->
+    <div class="sj-main-shell">
+      <!-- Clean Top Header Bar -->
+      <header class="sj-topbar">
+        <div class="sj-topbar-right">
+          <button id="openSidebarBtn" type="button" class="sj-icon-btn" title="فتح القائمة الجانبية">☰</button>
+          <div class="sj-topbar-title">
+            <span id="currentViewTitle">Smart Judge</span>
+            <span id="appVersionBadge" class="sj-version-tag">v4.0</span>
+          </div>
+        </div>
+
+        <div class="sj-topbar-left">
+          <button id="openProvidersDrawerBtn" type="button" class="sj-chip-btn">
+            <span class="sj-dot-live"></span>
+            <span id="activeProvidersCount">0 مزود</span>
+            <span>▾</span>
+          </button>
+          <button id="openGithubDrawerBtn" type="button" class="sj-chip-btn" title="مزامنة GitHub">
+            <span>🐙</span>
+            <span id="ghConnectionBadge" class="sj-hide-xs">GitHub</span>
+          </button>
+          <button id="openWebhookDrawerBtn" type="button" class="sj-chip-btn sj-hide-xs" title="وكيل الرسائل">
+            <span>✉️</span>
+            <span>Webhook</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Collapsible Tool Drawers (Hidden by default for clean UI) -->
+      <div id="topDrawersContainer" class="sj-drawers-wrap">
+        <!-- Providers Drawer -->
+        <section id="providersDrawer" class="sj-drawer-panel hidden">
+          <div class="sj-drawer-head">
+            <h3>المزودون والنماذج النشطة في المجلس</h3>
+            <button type="button" data-close-drawer="providersDrawer" class="sj-icon-btn">✕</button>
+          </div>
+          <div id="providersBar" class="sj-providers-grid"></div>
+        </section>
+
+        <!-- GitHub Sync Drawer -->
+        <section id="githubDrawer" class="sj-drawer-panel hidden">
+          <div class="sj-drawer-head">
+            <h3>🐙 مزامنة الملفات مع GitHub</h3>
+            <button type="button" data-close-drawer="githubDrawer" class="sj-icon-btn">✕</button>
+          </div>
+          <div class="sj-form-grid">
+            <input id="ghOwnerInput" type="text" placeholder="المالك (مثال: jabeurj011-ship-it)" />
+            <input id="ghRepoInput" type="text" placeholder="المستودع (مثال: smart-judge)" />
+            <input id="ghBranchInput" type="text" placeholder="الفرع (main)" />
+            <input id="ghTokenInput" type="password" placeholder="GitHub Token (محلي على جهازك)" />
+            <input id="ghPathInput" type="text" placeholder="مسار الملف (مثال: app.js)" />
+            <input id="ghCommitMsgInput" type="text" placeholder="رسالة التحديث (اختياري)" />
+          </div>
+          <div class="sj-btn-row">
+            <button id="saveGhConfigBtn" type="button" class="sj-btn sj-btn-ghost">حفظ الإعدادات</button>
+            <button id="pullGhFileBtn" type="button" class="sj-btn sj-btn-ghost">⬇️ تنزيل للفحص</button>
+            <button id="pushCleanCodeGhBtn" type="button" class="sj-btn sj-btn-primary">⬆️ رفع النسخة المعتمدة</button>
+          </div>
+          <div id="ghSyncStatusBox" class="sj-mini-note">يُشترط اجتياز التشغيل الصامت قبل رفع أي ملف إلى GitHub.</div>
+        </section>
+
+        <!-- Webhook Test Drawer -->
+        <section id="webhookDrawer" class="sj-drawer-panel hidden">
+          <div class="sj-drawer-head">
+            <h3>✉️ اختبار وكيل البريد والرسائل (social-webhook)</h3>
+            <button type="button" data-close-drawer="webhookDrawer" class="sj-icon-btn">✕</button>
+          </div>
+          <div class="sj-form-grid">
+            <input id="webhookSender" type="text" placeholder="المرسل (test@example.com)" />
+            <input id="webhookMessage" type="text" placeholder="نص الرسالة الواردة..." />
+          </div>
+          <div class="sj-btn-row">
+            <button id="testWebhookBtn" type="button" class="sj-btn sj-btn-primary">إرسال اختبار</button>
+          </div>
+          <pre id="webhookOutput" class="sj-pre-box">بانتظار الاختبار...</pre>
+        </section>
+      </div>
+
+      <!-- VIEW 1: WORKSPACE (ChatGPT / Gemini Conversation Stream + Bottom Composer) -->
+      <main id="workspaceView" class="sj-workspace">
+        <div id="conversationStream" class="sj-stream">
+          <!-- Welcome Hero when empty -->
+          <div id="emptyHeroBox" class="sj-hero">
+            <div class="sj-hero-icon">⚖️</div>
+            <h1>مرحباً بك في Smart Judge</h1>
+            <p>ارفع ملفاتك أو اطرح سؤالك ليقوم مجلس النماذج بالتحكيم المتوازي، كشف التناقضات، والتشغيل الصامت قبل اعتماد أي كود.</p>
+            <div class="sj-hero-chips">
+              <button type="button" class="sj-suggest-chip" data-quick-prompt="افحص الملفات المرفقة واكشف الأخطاء البرمجية وأعطني نسخة نظيفة مكتملة.">🔍 فحص وتدقيق الكود</button>
+              <button type="button" class="sj-suggest-chip" data-quick-prompt="قارن بين الحلول الممكنة واشرح الخيار الأنسب مع خطوات التنفيذ.">💡 استشارة تقنية ومقارنة</button>
+            </div>
+          </div>
+
+          <!-- Status & Thinking Progress Strip -->
+          <div id="statusStrip" class="sj-status-strip">
+            <span id="statusText">جاهز للفحص والمحادثة.</span>
+            <span id="thinkingTimerBadge" class="sj-timer-pill">⏱️ 0.0ث</span>
+          </div>
+
+          <!-- Process Participants & Incomplete Members Command Card -->
+          <section id="processParticipantsCard" class="sj-card sj-compact-card">
+            <details id="participantsDetails" open>
+              <summary class="sj-card-summary">
+                <span>👥 المشاركون في الجلسة وحالة التنفيذ</span>
+                <span id="participantsSummaryBadge" class="sj-badge">بانتظار عملية</span>
+              </summary>
+              <div id="incompleteMembersActionBar" class="sj-command-bar hidden">
+                <div class="sj-command-head">
+                  <span>⚡ أمر الأعضاء غير المكتملين واستخراج النسخة بالإجماع:</span>
+                  <button id="extractConsensusFinalBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">🤝 استخراج النسخة الأخيرة بالإجماع</button>
+                </div>
+                <div id="incompleteMemberButtons" class="sj-chip-wrap"></div>
+              </div>
+              <div id="processParticipantsBody" class="sj-participants-grid">
+                <div class="sj-mini-note">لم تُنفّذ أي عملية بعد.</div>
+              </div>
+            </details>
+          </section>
+
+          <!-- Cross-Exam Court Card -->
+          <section id="crossExamCard" class="sj-card hidden">
+            <div class="sj-card-head">
+              <h2>⚖️ محكمة التناقضات والاستجواب المتبادل</h2>
+              <span id="crossExamBadge" class="sj-badge">جاهز</span>
+            </div>
+            <div id="crossExamOutput" class="sj-prose-box"></div>
+          </section>
+
+          <!-- Clean Code + Strict Sandbox Gate Card -->
+          <section id="cleanCodeCard" class="sj-card hidden">
+            <details id="cleanCodeDetails" open>
+              <summary class="sj-card-summary">
+                <span>🛠️ النسخة الجديدة النظيفة والمصححة</span>
+                <div class="sj-badge-group">
+                  <span id="sandboxStatusBadge" class="sj-badge">جاري الاختبار...</span>
+                  <span id="cleanCodeFileBadge" class="sj-badge">بانتظار الاعتماد</span>
+                </div>
+              </summary>
+              <div id="sandboxReportBox" class="sj-mini-note" style="margin:10px 0;">جاري التحقق بالتشغيل الصامت...</div>
+              <div class="sj-btn-row">
+                <button id="copyCleanCodeBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">📋 نسخ الكود كاملاً</button>
+                <button id="downloadCleanCodeBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">⬇️ تنزيل الملف</button>
+                <button id="pushCleanCodeFromCardBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">⬆️ رفع إلى GitHub</button>
+                <button id="rerunSandboxBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">🔄 إعادة الاختبار</button>
+              </div>
+              <pre id="cleanCodeOutput" class="sj-code-pre" dir="ltr"></pre>
+            </details>
+          </section>
+
+          <!-- Unified Result / Chat Bubble -->
+          <section id="unifiedResultCard" class="sj-card sj-assistant-bubble hidden">
+            <div class="sj-card-head">
+              <h2 id="unifiedResultTitle">✨ النتيجة الموحدة</h2>
+              <button id="copyUnifiedBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">نسخ</button>
+            </div>
+            <div id="unifiedOutput" class="sj-prose-box"></div>
+          </section>
+
+          <!-- Individual Models Accordion -->
+          <section id="modelsSectionCard" class="sj-card hidden">
+            <details id="modelsDetails">
+              <summary class="sj-card-summary">
+                <span>🤖 ردود أعضاء المجلس الفردية</span>
+                <span id="modelsCountBadge" class="sj-badge">0 رد</span>
+              </summary>
+              <div id="modelsOutputList" class="sj-models-list"></div>
+            </details>
+          </section>
+        </div>
+
+        <!-- Sticky Bottom Prompt Composer (ChatGPT / Gemini style) -->
+        <div class="sj-composer-wrap">
+          <div class="sj-composer-box">
+            <div id="attachedFileBox" class="sj-attachments-strip hidden"></div>
+            <div id="attachedImageBox" class="sj-attachments-strip hidden"></div>
+
+            <textarea id="promptInput" rows="2" placeholder="اكتب رسالتك، أو صف التعديل المطلوب على الملفات..."></textarea>
+
+            <div class="sj-composer-bar">
+              <div class="sj-composer-tools">
+                <label class="sj-tool-btn" title="رفع ملفات متعددة">
+                  <span>📎</span>
+                  <span>ملفات</span>
+                  <input id="fileInput" type="file" multiple hidden />
+                </label>
+                <label class="sj-tool-btn" title="رفع صورة">
+                  <span>🖼️</span>
+                  <span>صورة</span>
+                  <input id="imageInput" type="file" accept="image/*" hidden />
+                </label>
+                <button id="voiceBtn" type="button" class="sj-tool-btn" title="إدخال صوتي">
+                  <span>🎙️</span>
+                  <span class="sj-hide-xs">صوت</span>
+                </button>
+                <button id="clearBtn" type="button" class="sj-tool-btn" title="مسح الجلسة">
+                  <span>🧹</span>
+                  <span class="sj-hide-xs">مسح</span>
+                </button>
+              </div>
+
+              <div class="sj-composer-send">
+                <button id="runChatBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">💬 محادثة</button>
+                <button id="runJudgeBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">⚖️ تحكيم موحد</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- VIEW 2: DEDICATED CONVERSATIONS ARCHIVE PAGE -->
+      <section id="archivePageView" class="sj-archive-page hidden" aria-label="صفحة أرشيف المحادثات">
+        <div class="sj-archive-header">
+          <div>
+            <h2>🗂️ أرشيف المحادثات والدفاتر</h2>
+            <p>تصفّح جميع جلسات التحكيم والمحادثات، نظّمها في دفاتر مشاريع، واستعد أي جلسة بنقرة واحدة.</p>
+          </div>
+          <div class="sj-archive-header-actions">
+            <span id="archiveCountBadge" class="sj-badge">0 حوار</span>
+            <button id="backToWorkspaceBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">← العودة للمحادثة</button>
+          </div>
+        </div>
+
+        <div class="sj-archive-controls">
+          <div class="sj-archive-search-box">
+            <span>🔍</span>
+            <input id="archivePageSearchInput" type="text" placeholder="ابحث بالعنوان أو المحتوى أو اسم الدفتر..." />
+          </div>
+          <div id="archiveFoldersBar" class="sj-chip-wrap"></div>
+        </div>
+
+        <div id="historyList" class="sj-archive-grid"></div>
+      </section>
+    </div>
+  </div>
+
+  <script src="./config.js?v=14"></script>
+  <script src="./smart-analyzer.js?v=14"></script>
+  <script src="./archive-sync.js?v=14"></script>
+  <script src="./sandbox-runner.js?v=14"></script>
+  <script src="./github-sync.js?v=14"></script>
+  <script src="./council-client.js?v=14"></script>
+  <script src="./app.js?v=14"></script>
 </body>
 </html>
