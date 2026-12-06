@@ -174,6 +174,8 @@
     lastCleanFileName: 'fixed-file.js',
     lastJudgeData: null,
     lastSandboxProof: null,
+    lastCleanCodeApproved: false,
+    autoRepairAttemptedForCurrentRun: false,
     lastGhAction: null,
     thinkingInterval: null,
     thinkingStartTime: 0,
@@ -261,6 +263,28 @@
     renderHistory();
   }
 
+  function applyCleanCodeGateButtons(approved) {
+    state.lastCleanCodeApproved = Boolean(approved);
+    const copyBtn = $('copyCleanCodeBtn');
+    const dlBtn = $('downloadCleanCodeBtn');
+    const pushCardBtn = $('pushCleanCodeFromCardBtn');
+    const pushGhBtn = $('pushCleanCodeGhBtn');
+
+    [copyBtn, dlBtn, pushCardBtn].forEach((btn) => {
+      if (!btn) return;
+      btn.disabled = !approved;
+      btn.style.opacity = approved ? '' : '0.45';
+      btn.style.cursor = approved ? 'pointer' : 'not-allowed';
+    });
+
+    if (pushGhBtn) {
+      const canPush = Boolean(state.lastCleanCode) && approved;
+      pushGhBtn.disabled = !canPush;
+      pushGhBtn.style.opacity = canPush ? '' : '0.45';
+      pushGhBtn.style.cursor = canPush ? 'pointer' : 'not-allowed';
+    }
+  }
+
   function renderProcessParticipants() {
     const body = $('processParticipantsBody');
     const badge = $('participantsSummaryBadge');
@@ -313,11 +337,12 @@
         ].join('\n');
 
     const cleanAndSandboxBlock = !hasCleanCode
-      ? '<strong>3. النسخة النظيفة والتشغيل الصامت:</strong> لا توجد نسخة نظيفة مخرّجة بعد.'
+      ? '<strong>3. النسخة النظيفة والتشغيل الصامت:</strong> لا توجد نسخة نظيفة معتمدة.'
       : [
           `<strong>3. النسخة النظيفة والتشغيل الصامت:</strong>`,
           `• المُعدّ: مجلس النماذج (${activeMembers.join('، ') || 'العضو الأساسي'})`,
-          `• المُختبِر الصامت: SandboxRunner (${proof ? `${proof.type.toUpperCase()} — ${proof.badge}` : 'قيد الفحص'})`
+          `• المُختبِر الصامت: SandboxRunner (${proof ? `${proof.type.toUpperCase()} — ${proof.badge}` : 'قيد الفحص'})`,
+          `• الاعتماد النهائي: ${state.lastCleanCodeApproved ? '✅ معتمدة بعد نجاح التشغيل الصامت' : '⛔ مرفوضة — لم تجتز التشغيل الصامت'}`
         ].join('\n');
 
     const ghBlock = !gh
@@ -510,28 +535,40 @@
   async function runSilentSandboxProof(code, fileName) {
     const statusBadge = $('sandboxStatusBadge');
     const reportBox = $('sandboxReportBox');
-    if (!statusBadge || !reportBox) return;
+    const fileBadge = $('cleanCodeFileBadge');
+    if (!statusBadge || !reportBox) return null;
 
     if (!S || typeof S.verifyCode !== 'function') {
       state.lastSandboxProof = null;
-      statusBadge.textContent = 'المختبر غير متاح';
-      statusBadge.style.background = '';
-      statusBadge.style.color = '';
-      reportBox.textContent = 'تأكد من رفع ملف sandbox-runner.js في الجذر.';
+      applyCleanCodeGateButtons(false);
+      statusBadge.textContent = '⛔ مرفوضة — المختبر غير متاح';
+      statusBadge.style.background = '#fee2e2';
+      statusBadge.style.color = '#991b1b';
+      if (fileBadge) fileBadge.textContent = 'غير معتمدة';
+      reportBox.textContent = '⛔ لا يمكن اعتماد أي نسخة نهائية لأن ملف sandbox-runner.js غير متوفر.';
       renderProcessParticipants();
-      return;
+      return null;
     }
 
     statusBadge.textContent = 'جاري الاختبار الصامت...';
     statusBadge.style.background = '#fef3c7';
     statusBadge.style.color = '#92400e';
-    reportBox.textContent = '⏳ جاري تشغيل الكود بصمت في بيئة معزولة للتأكد من خلوّه من الأخطاء...';
+    reportBox.textContent = '⏳ جاري تشغيل الكود بصمت في بيئة معزولة للتأكد من خلوّه من الأخطاء قبل اعتماده...';
 
     const proof = await S.verifyCode(code, fileName);
     state.lastSandboxProof = proof;
+    const approved = Boolean(proof && proof.ok);
+    applyCleanCodeGateButtons(approved);
 
-    statusBadge.textContent = proof.badge;
-    if (proof.ok) {
+    statusBadge.textContent = approved ? `✅ معتمدة (${proof.badge})` : `⛔ مرفوضة (${proof.badge})`;
+    if (fileBadge) {
+      const lineCount = String(code || '').split(/\r?\n/).length;
+      fileBadge.textContent = approved
+        ? `${state.lastCleanFileName} (${lineCount} سطر) — معتمدة`
+        : `مرفوضة — فشلت في التشغيل الصامت`;
+    }
+
+    if (approved) {
       statusBadge.style.background = '#dcfce7';
       statusBadge.style.color = '#166534';
     } else {
@@ -539,15 +576,20 @@
       statusBadge.style.color = '#991b1b';
     }
 
-    const lines = [`${proof.ok ? '✅' : '❌'} ${proof.summary}`];
+    const lines = [
+      approved
+        ? `✅ نجح التشغيل الصامت وتم اعتماد النسخة النهائية: ${proof.summary}`
+        : `⛔ لم تُعتمد نسخة نهائية لأن التشغيل الصامت فشل: ${proof.summary}`
+    ];
     if (proof.errors && proof.errors.length) {
-      lines.push('\nالأخطاء المرصودة أثناء التشغيل:\n• ' + proof.errors.join('\n• '));
+      lines.push('\nالأخطاء التي منعت الاعتماد:\n• ' + proof.errors.join('\n• '));
     }
     if (proof.warnings && proof.warnings.length) {
       lines.push('\nملاحظات البيئة المعزولة:\n• ' + proof.warnings.join('\n• '));
     }
     reportBox.textContent = lines.join('\n');
     renderProcessParticipants();
+    return proof;
   }
 
   async function renderCleanCode(cleanCode, fileName) {
@@ -555,15 +597,16 @@
     const out = $('cleanCodeOutput');
     const badge = $('cleanCodeFileBadge');
     const details = $('cleanCodeDetails');
-    if (!card || !out) return;
+    if (!card || !out) return null;
 
     const trimmed = String(cleanCode || '').trim();
     if (!trimmed) {
       state.lastCleanCode = '';
       state.lastSandboxProof = null;
+      applyCleanCodeGateButtons(false);
       card.classList.add('hidden');
       renderProcessParticipants();
-      return;
+      return null;
     }
 
     state.lastCleanCode = trimmed;
@@ -571,11 +614,32 @@
     const lineCount = trimmed.split(/\r?\n/).length;
 
     out.textContent = trimmed;
-    if (badge) badge.textContent = `${state.lastCleanFileName} (${lineCount} سطر)`;
-    if (details) details.open = false;
+    if (badge) badge.textContent = `${state.lastCleanFileName} (${lineCount} سطر) — قيد الفحص`;
+    if (details) details.open = true;
     card.classList.remove('hidden');
 
-    await runSilentSandboxProof(trimmed, state.lastCleanFileName);
+    return await runSilentSandboxProof(trimmed, state.lastCleanFileName);
+  }
+
+  function normalizeHistoryItems(items) {
+    if (!Array.isArray(items)) return [];
+    return items.map((item, i) => {
+      const title = item.title || item.prompt_preview || 'جلسة فحص';
+      const summary =
+        item.verdict?.detailed_report ||
+        item.verdict?.clean_code ||
+        item.prompt_preview ||
+        item.summary ||
+        '';
+      return {
+        id: item.id || `sj_item_${i}_${Date.now()}`,
+        title,
+        time: item.created_at ? new Date(item.created_at).toLocaleString('ar-TN') : item.time || '',
+        summary,
+        folder: item.folder || inferFolderForEntry(title, summary, false),
+        pinned: Boolean(item.pinned)
+      };
+    });
   }
 
   function renderArchiveFoldersBar() {
@@ -763,6 +827,36 @@
     });
   }
 
+  async function attemptAutoRepairCleanCode(failedCode, fileName, sandboxErrors, basePrompt, attachedFiles) {
+    if (state.autoRepairAttemptedForCurrentRun || typeof C.runCouncilQuery !== 'function') {
+      return null;
+    }
+    state.autoRepairAttemptedForCurrentRun = true;
+
+    const repairPrompt = [
+      'فشل التشغيل الصامت للنسخة المصححة السابقة وأُوقِف اعتمادها. أعد كتابة الملف كاملاً ومكتملاً بدون أي قطع أو اختصار أو أخطاء تشغيل:',
+      `اسم الملف: ${fileName}`,
+      `أخطاء التشغيل الصامت: ${(sandboxErrors || []).join(' | ')}`,
+      basePrompt ? `المطلوب الأصلي: ${basePrompt}` : '',
+      `النسخة التي فشلت:\n${String(failedCode || '').slice(0, 3500)}`
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    setStatus('🔄 فشل التشغيل الصامت — جاري محاولة إصلاح تلقائية للنسخة...');
+    const repairResult = await C.runCouncilQuery({
+      prompt: repairPrompt,
+      mode: 'code',
+      providers: state.selectedProviders,
+      fileContext: state.attachedAnalysis,
+      files: attachedFiles
+    });
+
+    const repairedCode = String(repairResult?.raw?.verdict?.clean_code || '').trim();
+    if (!repairedCode) return null;
+    return repairedCode;
+  }
+
   async function handlePushCleanCode() {
     if (!GH || typeof GH.pushFile !== 'function') {
       setGhStatus('وحدة github-sync.js غير متوفرة.');
@@ -770,6 +864,11 @@
     }
     if (!state.lastCleanCode) {
       setGhStatus('لا توجد نسخة نظيفة جاهزة للرفع بعد. نفّذ الفحص أولاً.');
+      return;
+    }
+    if (!state.lastCleanCodeApproved) {
+      setGhStatus('⛔ الرفع مرفوض: لم تجتز هذه النسخة التشغيل الصامت بنجاح.');
+      setStatus('تم منع الرفع إلى GitHub لأن التشغيل الصامت لم ينجح.');
       return;
     }
 
@@ -783,11 +882,11 @@
       return;
     }
 
-    setGhStatus(`⏳ جاري رفع النسخة النظيفة إلى ${cfg.owner}/${cfg.repo} (${cfg.branch}) عبر المسار ${rawPath}...`);
+    setGhStatus(`⏳ جاري رفع النسخة المعتمدة إلى ${cfg.owner}/${cfg.repo} (${cfg.branch}) عبر المسار ${rawPath}...`);
     const res = await GH.pushFile({
       path: rawPath,
       content: state.lastCleanCode,
-      message: commitMsg || `Smart Judge v3.7: update ${rawPath}`,
+      message: commitMsg || `Smart Judge v3.8: verified update ${rawPath}`,
       customCfg: cfg
     });
 
@@ -798,7 +897,7 @@
         path: res.path
       };
       renderProcessParticipants();
-      setGhStatus(`✅ تم رفع الملف (${res.path}) بنجاح إلى فرع ${cfg.branch} (Commit: ${(res.commitSha || '').slice(0, 7)}).`);
+      setGhStatus(`✅ تم رفع الملف المعتمد (${res.path}) بنجاح إلى فرع ${cfg.branch} (Commit: ${(res.commitSha || '').slice(0, 7)}).`);
       setStatus(`تم رفع ${res.path} إلى GitHub بنجاح.`);
     } else {
       setGhStatus(`❌ فشل الرفع: ${res.error}`);
@@ -888,6 +987,10 @@
 
     if ($('pushCleanCodeFromCardBtn')) {
       $('pushCleanCodeFromCardBtn').addEventListener('click', async () => {
+        if (!state.lastCleanCodeApproved) {
+          setStatus('⛔ لا يمكن رفع نسخة لم تنجح في التشغيل الصامت.');
+          return;
+        }
         if ($('githubSyncDetails')) $('githubSyncDetails').open = true;
         await handlePushCleanCode();
       });
@@ -933,6 +1036,7 @@
         if ($('unifiedResultTitle')) {
           $('unifiedResultTitle').textContent = 'التقرير الموحد والأخطاء المرصودة';
         }
+        state.autoRepairAttemptedForCurrentRun = false;
 
         startThinkingTimer();
         setStatus('جاري إرسال الطلب إلى مجلس النماذج ومحكمة التناقضات...');
@@ -956,7 +1060,7 @@
 
         stopThinkingTimer(true);
         state.lastJudgeData = result;
-        const cleanCode = result.raw?.verdict?.clean_code || '';
+        let cleanCode = result.raw?.verdict?.clean_code || '';
         renderCrossExam(result.crossExam);
 
         const unifiedText =
@@ -968,22 +1072,39 @@
         renderResponses(result.responses);
         renderProcessParticipants();
 
+        const targetFileName = state.attachedFileName || 'fixed-code.js';
         if (cleanCode) {
           setStatus('جاري اختبار النسخة النظيفة بالتشغيل الصامت...');
-          await renderCleanCode(cleanCode, state.attachedFileName || 'fixed-code.js');
+          let proof = await renderCleanCode(cleanCode, targetFileName);
+
+          if (proof && !proof.ok) {
+            const repairedCode = await attemptAutoRepairCleanCode(
+              cleanCode,
+              targetFileName,
+              proof.errors || [],
+              rawPrompt,
+              attachedFiles
+            );
+            if (repairedCode) {
+              cleanCode = repairedCode;
+              proof = await renderCleanCode(cleanCode, targetFileName);
+            }
+          }
+
+          const sec = (state.lastThinkingDurationMs / 1000).toFixed(1);
+          if (proof && proof.ok) {
+            setStatus(`✅ نجح التشغيل الصامت وتم اعتماد النسخة النهائية في ${sec}ث.`);
+          } else {
+            setStatus(`⛔ لم تُعتمد نسخة نهائية لأن التشغيل الصامت فشل (${sec}ث).`);
+          }
         } else {
           await renderCleanCode('', '');
-        }
-
-        const sec = (state.lastThinkingDurationMs / 1000).toFixed(1);
-        if (result.ok) {
+          const sec = (state.lastThinkingDurationMs / 1000).toFixed(1);
           setStatus(
-            cleanCode
-              ? `اكتمل التحكيم والمحكمة والتشغيل الصامت في ${sec}ث.`
-              : `اكتمل التحكيم الموحد ومحكمة التناقضات في ${sec}ث.`
+            result.ok
+              ? `اكتمل التحكيم الموحد ومحكمة التناقضات في ${sec}ث.`
+              : `تنبيه (${sec}ث): ${result.error}`
           );
-        } else {
-          setStatus(`تنبيه (${sec}ث): ${result.error}`);
         }
 
         const fallbackTitle = rawPrompt || state.attachedFileName || state.attachedImageName || 'فحص';
@@ -997,16 +1118,24 @@
     if ($('rerunSandboxBtn')) {
       $('rerunSandboxBtn').addEventListener('click', async () => {
         if (!state.lastCleanCode) return;
-        await runSilentSandboxProof(state.lastCleanCode, state.lastCleanFileName);
+        const proof = await runSilentSandboxProof(state.lastCleanCode, state.lastCleanFileName);
+        if (proof && proof.ok) {
+          setStatus('✅ نجح إعادة الاختبار الصامت وتم اعتماد النسخة.');
+        } else {
+          setStatus('⛔ ما زالت النسخة مرفوضة لعدم نجاح التشغيل الصامت.');
+        }
       });
     }
 
     if ($('copyCleanCodeBtn')) {
       $('copyCleanCodeBtn').addEventListener('click', async () => {
-        if (!state.lastCleanCode) return;
+        if (!state.lastCleanCode || !state.lastCleanCodeApproved) {
+          setStatus('⛔ النسخ معطّل لأن هذه النسخة لم تنجح في التشغيل الصامت.');
+          return;
+        }
         try {
           await navigator.clipboard.writeText(state.lastCleanCode);
-          setStatus('تم نسخ النسخة النظيفة بالكامل.');
+          setStatus('تم نسخ النسخة المعتمدة بالكامل.');
         } catch (_) {
           setStatus('تعذر النسخ التلقائي — يمكنك التحديد والنسخ من داخل البطاقة.');
         }
@@ -1015,7 +1144,10 @@
 
     if ($('downloadCleanCodeBtn')) {
       $('downloadCleanCodeBtn').addEventListener('click', () => {
-        if (!state.lastCleanCode) return;
+        if (!state.lastCleanCode || !state.lastCleanCodeApproved) {
+          setStatus('⛔ التنزيل معطّل لأن هذه النسخة لم تنجح في التشغيل الصامت.');
+          return;
+        }
         const blob = new Blob([state.lastCleanCode], { type: 'text/plain;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -1063,7 +1195,8 @@
         const promptTxt = (($('promptInput') && $('promptInput').value) || '').trim();
         const outTxt = (($('unifiedOutput') && $('unifiedOutput').textContent) || '').trim();
         const title = promptTxt || state.attachedFileName || state.attachedImageName || 'حوار محفوظ';
-        const summary = outTxt || promptTxt || state.lastCleanCode;
+        const approvedCode = state.lastCleanCodeApproved ? state.lastCleanCode : '';
+        const summary = outTxt || promptTxt || approvedCode;
         if (!summary) {
           setStatus('لا يوجد محتوى حالي لأرشفته.');
           return;
@@ -1177,7 +1310,10 @@
         state.lastCleanCode = '';
         state.lastJudgeData = null;
         state.lastSandboxProof = null;
+        state.lastCleanCodeApproved = false;
+        state.autoRepairAttemptedForCurrentRun = false;
         state.chatMessages = [];
+        applyCleanCodeGateButtons(false);
         renderProcessParticipants();
         setStatus('تم بدء محادثة جديدة.');
       });
@@ -1197,6 +1333,7 @@
   renderProviders();
   renderHistory();
   renderProcessParticipants();
+  applyCleanCodeGateButtons(false);
   initGhForm();
   bindEvents();
 })();
