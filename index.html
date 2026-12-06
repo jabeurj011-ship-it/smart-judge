@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>Smart Judge v4.0 — مجلس التدقيق الذكي</title>
-  <link rel="stylesheet" href="./style.css?v=14" />
+  <title>Smart Judge v4.3 — مجلس التدقيق الذكي</title>
+  <link rel="stylesheet" href="./style.css?v=17" />
 </head>
 <body>
   <!-- Sidebar Drawer Backdrop (Mobile) -->
@@ -18,7 +18,7 @@
           <div class="sj-brand-logo">⚖️</div>
           <div class="sj-brand-meta">
             <strong>Smart Judge</strong>
-            <span>v4.0 Pro Council</span>
+            <span>v4.3 Pro Council</span>
           </div>
           <button id="closeSidebarBtn" type="button" class="sj-icon-btn sj-mobile-only" title="إغلاق القائمة">✕</button>
         </div>
@@ -85,7 +85,7 @@
           <button id="openSidebarBtn" type="button" class="sj-icon-btn" title="فتح القائمة الجانبية">☰</button>
           <div class="sj-topbar-title">
             <span id="currentViewTitle">Smart Judge</span>
-            <span id="appVersionBadge" class="sj-version-tag">v4.0</span>
+            <span id="appVersionBadge" class="sj-version-tag">v4.3</span>
           </div>
         </div>
 
@@ -98,6 +98,10 @@
           <button id="openGithubDrawerBtn" type="button" class="sj-chip-btn" title="مزامنة GitHub">
             <span>🐙</span>
             <span id="ghConnectionBadge" class="sj-hide-xs">GitHub</span>
+          </button>
+          <button id="openConnectorsDrawerBtn" type="button" class="sj-chip-btn" title="صلاحيات ومصادر المشروع">
+            <span>🔗</span>
+            <span class="sj-hide-xs">مصادر المشروع</span>
           </button>
           <button id="openWebhookDrawerBtn" type="button" class="sj-chip-btn sj-hide-xs" title="وكيل الرسائل">
             <span>✉️</span>
@@ -137,6 +141,31 @@
             <button id="pushCleanCodeGhBtn" type="button" class="sj-btn sj-btn-primary">⬆️ رفع النسخة المعتمدة</button>
           </div>
           <div id="ghSyncStatusBox" class="sj-mini-note">يُشترط اجتياز التشغيل الصامت قبل رفع أي ملف إلى GitHub.</div>
+        </section>
+
+        <!-- Project Connectors & Access Permissions Drawer -->
+        <section id="connectorsDrawer" class="sj-drawer-panel hidden">
+          <div class="sj-drawer-head">
+            <h3>🔗 منح Smart Judge صلاحية الوصول لملفات وبيانات المشروع</h3>
+            <button type="button" data-close-drawer="connectorsDrawer" class="sj-icon-btn">✕</button>
+          </div>
+          <div class="sj-mini-note">يتم حفظ بيانات الربط محلياً على جهازك فقط. يُنصح باستخدام Supabase Anon Key (قراءة) لتفويض Smart Judge بقراءة ملفات المشروع أو الجداول المؤرشفة قبل الإصلاح.</div>
+          <div class="sj-form-grid">
+            <input id="ghFolderPrefixInput" type="text" placeholder="مجلد فرعي في GitHub (اختياري، مثال: src)" />
+            <input id="sbUrlInput" type="text" placeholder="Supabase URL (مثال: https://xxxx.supabase.co)" />
+            <input id="sbAnonKeyInput" type="password" placeholder="Supabase Anon Key (قراءة)" />
+            <input id="sbBucketInput" type="text" placeholder="اسم Storage Bucket (اختياري)" />
+            <input id="sbTablesInput" type="text" placeholder="جداول الأرشيف/البيانات (مفصولة بفاصلة)" />
+            <input id="extArchiveUrlInput" type="text" placeholder="رابط أرشيف خارجي / Firebase / JSON / API (اختياري)" />
+            <input id="extAuthHeaderInput" type="password" placeholder="مفتاح/رمز وصول للمصدر الخارجي (اختياري)" />
+          </div>
+          <div class="sj-btn-row">
+            <button id="saveConnectorsBtn" type="button" class="sj-btn sj-btn-ghost">حفظ التفويض</button>
+            <button id="pullFullRepoBtn" type="button" class="sj-btn sj-btn-ghost">📦 سحب من GitHub</button>
+            <button id="pullSupabaseProjectBtn" type="button" class="sj-btn sj-btn-ghost">🗄️ سحب من Supabase</button>
+            <button id="pullExternalSourceBtn" type="button" class="sj-btn sj-btn-primary">🌐 سحب من مصدر خارجي</button>
+          </div>
+          <div id="connectorsStatusBox" class="sj-mini-note">لم يتم سحب مصادر مشروع إضافية بعد.</div>
         </section>
 
         <!-- Webhook Test Drawer -->
@@ -216,6 +245,7 @@
                 </div>
               </summary>
               <div id="sandboxReportBox" class="sj-mini-note" style="margin:10px 0;">جاري التحقق بالتشغيل الصامت...</div>
+              <div id="cleanFilesTabsBar" class="sj-chip-wrap hidden" style="margin:8px 0;"></div>
               <div class="sj-btn-row">
                 <button id="copyCleanCodeBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">📋 نسخ الكود كاملاً</button>
                 <button id="downloadCleanCodeBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">⬇️ تنزيل الملف</button>
@@ -312,12 +342,13 @@
     </div>
   </div>
 
-  <script src="./config.js?v=14"></script>
-  <script src="./smart-analyzer.js?v=14"></script>
-  <script src="./archive-sync.js?v=14"></script>
-  <script src="./sandbox-runner.js?v=14"></script>
-  <script src="./github-sync.js?v=14"></script>
-  <script src="./council-client.js?v=14"></script>
-  <script src="./app.js?v=14"></script>
+  <script src="./config.js?v=17"></script>
+  <script src="./smart-analyzer.js?v=17"></script>
+  <script src="./archive-sync.js?v=17"></script>
+  <script src="./sandbox-runner.js?v=17"></script>
+  <script src="./github-sync.js?v=17"></script>
+  <script src="./project-connectors.js?v=17"></script>
+  <script src="./council-client.js?v=17"></script>
+  <script src="./app.js?v=17"></script>
 </body>
 </html>
