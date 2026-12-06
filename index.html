@@ -230,3 +230,125 @@
                   <span id="cleanCodeFileBadge" class="sj-badge">بانتظار الاعتماد</span>
                 </div>
               </summary>
+              <div id="sandboxReportBox" class="sj-mini-note" style="margin:10px 0;">جاري التحقق بالتشغيل الصامت...</div>
+              <div id="cleanFilesTabsBar" class="sj-chip-wrap hidden" style="margin:8px 0;"></div>
+              <div class="sj-btn-row">
+                <button id="copyCleanCodeBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">📋 نسخ الكود كاملاً</button>
+                <button id="downloadCleanCodeBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">⬇️ تنزيل الملف</button>
+                <button id="pushCleanCodeFromCardBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">⬆️ رفع إلى GitHub</button>
+                <button id="rerunSandboxBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">🔄 إعادة الاختبار</button>
+              </div>
+              <pre id="cleanCodeOutput" class="sj-code-pre" dir="ltr"></pre>
+            </details>
+          </section>
+
+          <section id="unifiedResultCard" class="sj-card sj-assistant-bubble hidden">
+            <div class="sj-card-head">
+              <h2 id="unifiedResultTitle">✨ النتيجة الموحدة</h2>
+              <button id="copyUnifiedBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">نسخ</button>
+            </div>
+            <div id="unifiedOutput" class="sj-prose-box"></div>
+          </section>
+
+          <section id="modelsSectionCard" class="sj-card hidden">
+            <details id="modelsDetails">
+              <summary class="sj-card-summary">
+                <span>🤖 ردود أعضاء المجلس الفردية</span>
+                <span id="modelsCountBadge" class="sj-badge">0 رد</span>
+              </summary>
+              <div id="modelsOutputList" class="sj-models-list"></div>
+            </details>
+          </section>
+        </div>
+
+        <div id="workspaceComposerWrap" class="sj-composer-wrap">
+          <div class="sj-composer-box">
+            <div id="attachedFileBox" class="sj-attachments-strip hidden"></div>
+            <div id="attachedImageBox" class="sj-attachments-strip hidden"></div>
+
+            <textarea id="promptInput" rows="2" placeholder="اكتب رسالتك، أو صف التعديل المطلوب على الملفات..."></textarea>
+
+            <div class="sj-composer-bar">
+              <div class="sj-composer-tools">
+                <label class="sj-tool-btn" title="رفع ملفات متعددة">
+                  <span>📎</span>
+                  <span>ملفات</span>
+                  <input id="fileInput" type="file" multiple hidden />
+                </label>
+                <label class="sj-tool-btn" title="رفع صورة">
+                  <span>🖼️</span>
+                  <span>صورة</span>
+                  <input id="imageInput" type="file" accept="image/*" hidden />
+                </label>
+                <button id="voiceBtn" type="button" class="sj-tool-btn" title="إدخال صوتي">
+                  <span>🎙️</span>
+                  <span class="sj-hide-xs">صوت</span>
+                </button>
+                <button id="clearBtn" type="button" class="sj-tool-btn" title="مسح الجلسة">
+                  <span>🧹</span>
+                  <span class="sj-hide-xs">مسح</span>
+                </button>
+              </div>
+
+              <div class="sj-composer-send">
+                <button id="runChatBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">💬 محادثة</button>
+                <button id="runJudgeBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">⚖️ تحكيم موحد</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <section id="archivePageView" class="sj-archive-page hidden" aria-label="صفحة أرشيف المحادثات">
+        <div class="sj-archive-header">
+          <div>
+            <h2>🗂️ أرشيف المحادثات والدفاتر</h2>
+            <p>تصفّح جميع جلسات التحكيم والمحادثات، نظّمها في دفاتر مشاريع، واستعد أي جلسة بنقرة واحدة.</p>
+          </div>
+          <div class="sj-archive-header-actions">
+            <span id="archiveCountBadge" class="sj-badge">0 حوار</span>
+            <button id="backToWorkspaceBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">← العودة للمحادثة</button>
+          </div>
+        </div>
+
+        <div class="sj-archive-controls">
+          <div class="sj-archive-search-box">
+            <span>🔍</span>
+            <input id="archivePageSearchInput" type="text" placeholder="ابحث بالعنوان أو المحتوى أو اسم الدفتر..." />
+          </div>
+          <div id="archiveFoldersBar" class="sj-chip-wrap"></div>
+        </div>
+
+        <div id="historyList" class="sj-archive-grid"></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Full-Screen Floating Result Modal -->
+  <div id="floatingResultModal" class="sj-floating-modal hidden" role="dialog" aria-modal="true" aria-label="نافذة النتيجة الكاملة">
+    <div class="sj-floating-modal-card">
+      <div class="sj-floating-modal-head">
+        <div>
+          <strong id="floatingModalTitle">✨ نتيجة التحكيم والنسخ النظيفة</strong>
+          <div id="floatingModalSub" class="sj-archive-card-meta">عرض بملء الشاشة مع إخفاء صندوق المحادثات</div>
+        </div>
+        <div class="sj-btn-row">
+          <button id="toggleComposerInsideModalBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">⌨️ إظهار صندوق الإدخال</button>
+          <button id="closeFloatingResultBtn" type="button" class="sj-btn sj-btn-primary sj-btn-sm">✕ إغلاق</button>
+        </div>
+      </div>
+
+      <div id="floatingModalBody" class="sj-floating-modal-body"></div>
+    </div>
+  </div>
+
+  <script src="./config.js?v=19"></script>
+  <script src="./smart-analyzer.js?v=19"></script>
+  <script src="./archive-sync.js?v=19"></script>
+  <script src="./sandbox-runner.js?v=19"></script>
+  <script src="./github-sync.js?v=19"></script>
+  <script src="./project-connectors.js?v=19"></script>
+  <script src="./council-client.js?v=19"></script>
+  <script src="./app.js?v=19"></script>
+</body>
+</html>
