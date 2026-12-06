@@ -197,33 +197,107 @@
     }
   }
 
+  function downloadAllApprovedCleanFiles() {
+    const approvedEntries = Object.entries(state.cleanFilesMap || {}).filter(([, info]) => info && info.approved && info.code);
+    if (!approvedEntries.length) {
+      setStatus('⛔ لا توجد نسخ معتمدة للتنزيل بعد.');
+      return;
+    }
+    approvedEntries.forEach(([fn, info], idx) => {
+      setTimeout(() => {
+        const blob = new Blob([info.code], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fn.split('/').pop() || fn;
+        a.click();
+        URL.revokeObjectURL(url);
+      }, idx * 260);
+    });
+    setStatus(`⬇️ جاري تنزيل ${approvedEntries.length} ملف معتمد...`);
+  }
+
   function syncFloatingModalContent() {
     const body = $('floatingModalBody');
     const titleEl = $('floatingModalTitle');
+    const subEl = $('floatingModalSub');
     if (!body) return;
 
     const unifiedTxt = (($('unifiedOutput') && $('unifiedOutput').textContent) || '').trim();
     const titleTxt = (($('unifiedResultTitle') && $('unifiedResultTitle').textContent) || '✨ النتيجة الكاملة').trim();
+    const sec = (state.lastThinkingDurationMs / 1000).toFixed(1);
     if (titleEl) titleEl.textContent = titleTxt;
+    if (subEl) {
+      const totalClean = Object.keys(state.cleanFilesMap || {}).length;
+      const okClean = Object.values(state.cleanFilesMap || {}).filter((x) => x.approved).length;
+      subEl.textContent = `مدة المعالجة: ${sec}ث • النسخ المعتمدة بالتشغيل الصامت: ${okClean} / ${totalClean}`;
+    }
 
     const cleanEntries = Object.entries(state.cleanFilesMap || {});
+    const activeEntry = state.cleanFilesMap[state.lastCleanFileName] || (cleanEntries[0] ? cleanEntries[0][1] : null);
+    const activeProof = activeEntry ? activeEntry.proof : state.lastSandboxProof;
+    const isApproved = Boolean(activeEntry && activeEntry.approved);
+    const approvedCount = cleanEntries.filter(([, inf]) => inf && inf.approved).length;
+
+    const sandboxDetailLines = activeProof
+      ? [
+          activeProof.ok
+            ? `✅ نتيجة التشغيل الصامت (${state.lastCleanFileName}): ${activeProof.summary}`
+            : `⛔ فشل التشغيل الصامت (${state.lastCleanFileName}): ${activeProof.summary}`,
+          activeProof.errors && activeProof.errors.length
+            ? `الأخطاء:
+• ${activeProof.errors.join('
+• ')}`
+            : '',
+          activeProof.warnings && activeProof.warnings.length
+            ? `ملاحظات:
+• ${activeProof.warnings.join('
+• ')}`
+            : ''
+        ]
+          .filter(Boolean)
+          .join('
+')
+      : 'لم يُنفّذ التشغيل الصامت بعد.';
+
     const cleanHtml = cleanEntries.length
       ? `
         <div class="sj-card">
           <div class="sj-card-head">
-            <h2>🛠️ النسخ النظيفة والتشغيل الصامت (${cleanEntries.length} ملف)</h2>
+            <h2>🛠️ النسخ النظيفة والتشغيل الصامت (${approvedCount} / ${cleanEntries.length} معتمدة)</h2>
             <span class="sj-badge">${escapeHtml(state.lastCleanFileName)}</span>
           </div>
-          <div class="sj-chip-wrap" style="margin:8px 0;">
+
+          <div class="sj-chip-wrap" style="margin:10px 0;">
             ${cleanEntries
               .map(([fn, info]) => {
                 const icon = info.approved ? '✅' : info.proof ? '⛔' : '⏳';
-                return `<span class="sj-badge">${icon} ${escapeHtml(fn)} (${
-                  info.approved ? 'معتمدة' : 'مرفوضة'
-                })</span>`;
+                const isSel = fn === state.lastCleanFileName;
+                return `<button type="button" data-modal-clean-tab="${escapeHtml(fn)}" class="sj-provider-pill ${
+                  isSel ? 'active' : ''
+                }"><span>${icon} ${escapeHtml(fn)}</span></button>`;
               })
-              .join(' ')}
+              .join('')}
           </div>
+
+          <div class="sj-mini-note" style="margin:8px 0;">${escapeHtml(sandboxDetailLines)}</div>
+
+          <div class="sj-btn-row" style="margin:10px 0;">
+            <button type="button" id="modalCopyCleanBtn" class="sj-btn sj-btn-primary sj-btn-sm" ${
+              isApproved ? '' : 'disabled style="opacity:0.45;cursor:not-allowed;"'
+            }>📋 نسخ هذا الملف</button>
+            <button type="button" id="modalDownloadCleanBtn" class="sj-btn sj-btn-ghost sj-btn-sm" ${
+              isApproved ? '' : 'disabled style="opacity:0.45;cursor:not-allowed;"'
+            }>⬇️ تنزيل هذا الملف</button>
+            <button type="button" id="modalDownloadAllCleanBtn" class="sj-btn sj-btn-ghost sj-btn-sm" ${
+              approvedCount ? '' : 'disabled style="opacity:0.45;cursor:not-allowed;"'
+            }>📦 تنزيل كل المعتمدة (${approvedCount})</button>
+            <button type="button" id="modalPushGhBtn" class="sj-btn sj-btn-ghost sj-btn-sm" ${
+              isApproved ? '' : 'disabled style="opacity:0.45;cursor:not-allowed;"'
+            }>⬆️ رفع إلى GitHub</button>
+            <button type="button" id="modalRerunSandboxBtn" class="sj-btn sj-btn-ghost sj-btn-sm">🔄 إعادة الاختبار الصامت</button>
+          </div>
+
           ${
             state.lastCleanCode
               ? `<pre class="sj-code-pre" dir="ltr">${escapeHtml(state.lastCleanCode)}</pre>`
@@ -233,27 +307,89 @@
       `
       : '';
 
+    const incompleteNames = getIncompleteMemberNames(state.lastJudgeData);
+    const hasAnyOk = Array.isArray(state.lastJudgeData?.responses) && state.lastJudgeData.responses.some((m) => m.ok);
+    const commandHtml = hasAnyOk
+      ? `
+        <div class="sj-card">
+          <div class="sj-card-head">
+            <h2>👥 المشاركون وأوامر الإتمام والإجماع</h2>
+            <button type="button" id="modalConsensusBtn" class="sj-btn sj-btn-primary sj-btn-sm">🤝 استخراج النسخة الأخيرة بالإجماع</button>
+          </div>
+          ${
+            incompleteNames.length
+              ? `<div class="sj-chip-wrap" style="margin-top:8px;">${incompleteNames
+                  .map(
+                    (nm) =>
+                      `<button type="button" data-modal-cmd-member="${escapeHtml(
+                        nm
+                      )}" class="sj-btn sj-btn-ghost sj-btn-sm">📣 أمر ${escapeHtml(nm)} بإنهاء الفحص</button>`
+                  )
+                  .join('')}</div>`
+              : ''
+          }
+          <div class="sj-prose-box">${escapeHtml(
+            ($('processParticipantsBody') && $('processParticipantsBody').innerText) || ''
+          )}</div>
+        </div>
+      `
+      : '';
+
+    const crossCard = $('crossExamCard');
+    const crossHtml =
+      crossCard && !crossCard.classList.contains('hidden')
+        ? `
+        <div class="sj-card">
+          <div class="sj-card-head">
+            <h2>⚖️ محكمة التناقضات والاستجواب المتبادل</h2>
+            <span class="sj-badge">${escapeHtml(
+              ($('crossExamBadge') && $('crossExamBadge').textContent) || ''
+            )}</span>
+          </div>
+          <div class="sj-prose-box">${escapeHtml(
+            ($('crossExamOutput') && $('crossExamOutput').textContent) || ''
+          )}</div>
+        </div>
+      `
+        : '';
+
     const unifiedHtml = unifiedTxt
       ? `
         <div class="sj-card sj-assistant-bubble">
           <div class="sj-card-head">
             <h2>${escapeHtml(titleTxt)}</h2>
+            <button type="button" id="modalCopyUnifiedBtn" class="sj-btn sj-btn-ghost sj-btn-sm">نسخ التقرير</button>
           </div>
           <div class="sj-prose-box">${escapeHtml(unifiedTxt)}</div>
         </div>
       `
       : '';
 
-    const participantsHtml = `
-      <div class="sj-card">
-        <div class="sj-card-head"><h2>👥 ملخص المشاركين والتنفيذ</h2></div>
-        <div class="sj-prose-box">${escapeHtml(
-          ($('processParticipantsBody') && $('processParticipantsBody').innerText) || 'لا توجد بيانات'
-        )}</div>
-      </div>
-    `;
+    const responsesList = Array.isArray(state.lastJudgeData?.responses) ? state.lastJudgeData.responses : [];
+    const modelsHtml = responsesList.length
+      ? `
+        <div class="sj-card">
+          <details>
+            <summary class="sj-card-summary">
+              <span>🤖 ردود أعضاء المجلس الفردية (${responsesList.filter((r) => r.ok).length} / ${responsesList.length})</span>
+            </summary>
+            <div class="sj-models-list">
+              ${responsesList
+                .map((r) => {
+                  const display = r.ok ? formatModelText(r.text) : r.error || 'لم يشارك';
+                  const timeTag = r.durationMs ? ` (${(r.durationMs / 1000).toFixed(1)}ث)` : '';
+                  return `<div class="sj-model-item"><strong>${escapeHtml(r.provider || 'نموذج')} ${
+                    r.ok ? '✓' : '✗'
+                  }${escapeHtml(timeTag)}</strong><div class="sj-prose-box">${escapeHtml(display)}</div></div>`;
+                })
+                .join('')}
+            </div>
+          </details>
+        </div>
+      `
+      : '';
 
-    body.innerHTML = `${cleanHtml}${unifiedHtml}${participantsHtml}`;
+    body.innerHTML = `${cleanHtml}${unifiedHtml}${crossHtml}${commandHtml}${modelsHtml}`;
   }
 
   function openFloatingResultModal(hideComposer = true) {
@@ -963,6 +1099,8 @@
 
     renderCleanFilesTabs();
     renderProcessParticipants();
+    const modal = $('floatingResultModal');
+    if (modal && !modal.classList.contains('hidden')) syncFloatingModalContent();
   }
 
   async function processCleanFilesBatch(verdictObj, attachedFiles, fallbackFileName) {
@@ -977,14 +1115,34 @@
     const entries = {};
     for (const [k, v] of Object.entries(rawMap)) {
       const codeStr = String(v || '').trim();
-      if (codeStr && codeStr.length > 15) {
-        entries[String(k)] = { code: codeStr, proof: null, approved: false };
+      if (codeStr && codeStr.length > 10) {
+        entries[String(k)] = { code: codeStr, proof: null, approved: false, sourceTag: 'مصحح من المجلس' };
       }
     }
 
-    if (!Object.keys(entries).length && rawSingle) {
-      const targetName = fallbackFileName || (attachedFiles[0] && attachedFiles[0].name) || 'fixed-code.js';
-      entries[targetName] = { code: rawSingle, proof: null, approved: false };
+    // Ensure EVERY attached file (e.g. all 7 files) has a clean entry ready for SandboxRunner & download
+    if (Array.isArray(attachedFiles) && attachedFiles.length > 0) {
+      attachedFiles.forEach((af, idx) => {
+        const afName = String(af.name || `file_${idx + 1}.js`);
+        const matchedKey = Object.keys(entries).find(
+          (ek) => ek === afName || ek.endsWith('/' + afName) || afName.endsWith('/' + ek)
+        );
+        if (!matchedKey) {
+          if (idx === 0 && rawSingle && rawSingle.length > 10) {
+            entries[afName] = { code: rawSingle, proof: null, approved: false, sourceTag: 'مصحح من المجلس' };
+          } else if (af.content && String(af.content).trim()) {
+            entries[afName] = {
+              code: String(af.content).trim(),
+              proof: null,
+              approved: false,
+              sourceTag: 'نسخة الملف المفحوصة'
+            };
+          }
+        }
+      });
+    } else if (!Object.keys(entries).length && rawSingle) {
+      const targetName = fallbackFileName || 'fixed-code.js';
+      entries[targetName] = { code: rawSingle, proof: null, approved: false, sourceTag: 'مصحح من المجلس' };
     }
 
     const fileNames = Object.keys(entries);
@@ -1567,7 +1725,7 @@
     const res = await GH.pushFile({
       path: rawPath,
       content: state.lastCleanCode,
-      message: commitMsg || `Smart Judge v4.4: verified update ${rawPath}`,
+      message: commitMsg || `Smart Judge v4.5: verified update ${rawPath}`,
       customCfg: cfg
     });
 
@@ -1615,6 +1773,91 @@
     if ($('openFloatingResultBtn')) {
       $('openFloatingResultBtn').addEventListener('click', () => openFloatingResultModal(true));
     }
+
+    if ($('floatingModalBody')) {
+      $('floatingModalBody').addEventListener('click', async (e) => {
+        const tabBtn = e.target.closest('[data-modal-clean-tab]');
+        if (tabBtn) {
+          const fn = tabBtn.getAttribute('data-modal-clean-tab') || '';
+          if (fn) {
+            await selectCleanFileTab(fn);
+            syncFloatingModalContent();
+          }
+          return;
+        }
+
+        const cmdBtn = e.target.closest('[data-modal-cmd-member]');
+        if (cmdBtn) {
+          const nm = cmdBtn.getAttribute('data-modal-cmd-member') || '';
+          if (nm) {
+            await commandIncompleteMember(nm);
+            syncFloatingModalContent();
+          }
+          return;
+        }
+
+        if (e.target.closest('#modalCopyCleanBtn')) {
+          if (!state.lastCleanCode || !state.lastCleanCodeApproved) return;
+          try {
+            await navigator.clipboard.writeText(state.lastCleanCode);
+            setStatus(`✅ تم نسخ ${state.lastCleanFileName} بالكامل.`);
+          } catch (_) {}
+          return;
+        }
+
+        if (e.target.closest('#modalDownloadCleanBtn')) {
+          if (!state.lastCleanCode || !state.lastCleanCodeApproved) return;
+          const blob = new Blob([state.lastCleanCode], { type: 'text/plain;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = state.lastCleanFileName.split('/').pop() || state.lastCleanFileName || 'fixed-code.js';
+          a.click();
+          URL.revokeObjectURL(url);
+          return;
+        }
+
+        if (e.target.closest('#modalDownloadAllCleanBtn')) {
+          downloadAllApprovedCleanFiles();
+          return;
+        }
+
+        if (e.target.closest('#modalPushGhBtn')) {
+          if (!state.lastCleanCodeApproved) return;
+          closeFloatingResultModal(true);
+          if ($('githubDrawer')) $('githubDrawer').classList.remove('hidden');
+          await handlePushCleanCode();
+          return;
+        }
+
+        if (e.target.closest('#modalRerunSandboxBtn')) {
+          if (!state.lastCleanCode) return;
+          const proof = await runSilentSandboxProof(state.lastCleanCode, state.lastCleanFileName);
+          if (state.cleanFilesMap[state.lastCleanFileName]) {
+            state.cleanFilesMap[state.lastCleanFileName].proof = proof;
+            state.cleanFilesMap[state.lastCleanFileName].approved = Boolean(proof && proof.ok);
+          }
+          syncFloatingModalContent();
+          return;
+        }
+
+        if (e.target.closest('#modalConsensusBtn')) {
+          await extractFinalConsensusVersion();
+          syncFloatingModalContent();
+          return;
+        }
+
+        if (e.target.closest('#modalCopyUnifiedBtn')) {
+          const txt = ($('unifiedOutput') && $('unifiedOutput').textContent) || '';
+          if (!txt) return;
+          try {
+            await navigator.clipboard.writeText(txt);
+            setStatus('تم نسخ التقرير الموحد.');
+          } catch (_) {}
+        }
+      });
+    }
+
     if ($('closeFloatingResultBtn')) {
       $('closeFloatingResultBtn').addEventListener('click', () => closeFloatingResultModal(true));
     }
