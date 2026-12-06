@@ -284,6 +284,11 @@
     if (el) el.textContent = msg;
   }
 
+  function setConnectorsStatus(msg) {
+    const el = $('connectorsStatusBox');
+    if (el) el.textContent = msg;
+  }
+
   function saveState() {
     try {
       localStorage.setItem(SELECTED_KEY, JSON.stringify(state.selectedProviders));
@@ -387,6 +392,12 @@
       .join('');
   }
 
+  function getProvidersList() {
+    return Array.isArray(A.FREE_PROVIDERS) && A.FREE_PROVIDERS.length
+      ? A.FREE_PROVIDERS
+      : FALLBACK_PROVIDERS;
+  }
+
   function renderProcessParticipants() {
     const body = $('processParticipantsBody');
     const badge = $('participantsSummaryBadge');
@@ -424,7 +435,7 @@
       const alreadyFailed = failedMembers.some(
         (fm) => fm.toLowerCase().includes(lowPid) || fm.toLowerCase().includes(lowLabel)
       );
-      if (!matchedActive && !alreadyFailed) {
+      if (!activeIds.has(lowPid) && !matchedActive && !alreadyFailed) {
         const isWiredInBackend = BACKEND_WIRED_KEYWORDS.some(
           (kw) => lowPid.includes(kw) || lowLabel.includes(kw)
         );
@@ -530,6 +541,27 @@
     };
   }
 
+  function initConnectorsForm() {
+    if (!PC || typeof PC.loadConfig !== 'function') return;
+    const cfg = PC.loadConfig();
+    if ($('ghFolderPrefixInput')) $('ghFolderPrefixInput').value = cfg.ghFolderPrefix || '';
+    if ($('sbUrlInput')) $('sbUrlInput').value = cfg.sbUrl || '';
+    if ($('sbAnonKeyInput')) $('sbAnonKeyInput').value = cfg.sbAnonKey || '';
+    if ($('sbBucketInput')) $('sbBucketInput').value = cfg.sbBucket || '';
+    if ($('sbTablesInput')) $('sbTablesInput').value = cfg.sbTables || 'auto_rules,inbox_messages';
+  }
+
+  function readConnectorsFormConfig() {
+    const current = PC && typeof PC.loadConfig === 'function' ? PC.loadConfig() : {};
+    return {
+      ghFolderPrefix: (($('ghFolderPrefixInput') && $('ghFolderPrefixInput').value) || current.ghFolderPrefix || '').trim(),
+      sbUrl: (($('sbUrlInput') && $('sbUrlInput').value) || current.sbUrl || '').trim(),
+      sbAnonKey: (($('sbAnonKeyInput') && $('sbAnonKeyInput').value) || current.sbAnonKey || '').trim(),
+      sbBucket: (($('sbBucketInput') && $('sbBucketInput').value) || current.sbBucket || '').trim(),
+      sbTables: (($('sbTablesInput') && $('sbTablesInput').value) || current.sbTables || '').trim()
+    };
+  }
+
   function syncPrimaryFileState() {
     if (!state.attachedFiles.length) {
       state.attachedFileName = '';
@@ -562,9 +594,9 @@
           `<span class="sj-badge" style="gap:6px;">📄 ${escapeHtml(f.name)} (${f.lineCount} س) <button type="button" data-rm-file-idx="${idx}" style="border:none;background:transparent;cursor:pointer;font-weight:700;">×</button></span>`
       )
       .join(' ');
-    chip.innerHTML = `<div class="sj-chip-wrap"><strong>${state.attachedFiles.length} ملف (${totalLines} سطر):</strong> ${itemsHtml}</div><button id="removeFileBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">إزالة الكل</button>`;
+    chip.innerHTML = `<div class="sj-chip-wrap"><strong>${state.attachedFiles.length} ملف (${totalLines} سطر):</strong> ${itemsHtml}</div><button id="removeAllFilesBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">إزالة الكل</button>`;
 
-    const rmAll = $('removeFileBtn');
+    const rmAll = $('removeAllFilesBtn');
     if (rmAll) {
       rmAll.addEventListener('click', () => {
         state.attachedFiles = [];
@@ -635,9 +667,9 @@
         <img src="${escapeHtml(dataUrl)}" alt="${escapeHtml(fileName)}" style="width:40px;height:40px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1;" />
         <span>🖼️ ${escapeHtml(fileName)}</span>
       </div>
-      <button id="removeImageBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">إزالة</button>
+      <button id="clearImageChipBtn" type="button" class="sj-btn sj-btn-ghost sj-btn-sm">إزالة</button>
     `;
-    const rmBtn = $('removeImageBtn');
+    const rmBtn = $('clearImageChipBtn');
     if (rmBtn) {
       rmBtn.addEventListener('click', () => {
         state.attachedImageName = '';
@@ -663,12 +695,6 @@
     }
 
     return parts.join('\n\n').trim();
-  }
-
-  function getProvidersList() {
-    return Array.isArray(A.FREE_PROVIDERS) && A.FREE_PROVIDERS.length
-      ? A.FREE_PROVIDERS
-      : FALLBACK_PROVIDERS;
   }
 
   function renderProviders() {
@@ -1498,32 +1524,6 @@
     setStatus('جاهز لمحادثة أو فحص جديد.');
   }
 
-  function setConnectorsStatus(msg) {
-    const el = $('connectorsStatusBox');
-    if (el) el.textContent = msg;
-  }
-
-  function initConnectorsForm() {
-    if (!PC || typeof PC.loadConfig !== 'function') return;
-    const cfg = PC.loadConfig();
-    if ($('ghFolderPrefixInput')) $('ghFolderPrefixInput').value = cfg.ghFolderPrefix || '';
-    if ($('sbUrlInput')) $('sbUrlInput').value = cfg.sbUrl || '';
-    if ($('sbAnonKeyInput')) $('sbAnonKeyInput').value = cfg.sbAnonKey || '';
-    if ($('sbBucketInput')) $('sbBucketInput').value = cfg.sbBucket || '';
-    if ($('sbTablesInput')) $('sbTablesInput').value = cfg.sbTables || 'auto_rules,inbox_messages';
-  }
-
-  function readConnectorsFormConfig() {
-    const current = PC && typeof PC.loadConfig === 'function' ? PC.loadConfig() : {};
-    return {
-      ghFolderPrefix: (($('ghFolderPrefixInput') && $('ghFolderPrefixInput').value) || current.ghFolderPrefix || '').trim(),
-      sbUrl: (($('sbUrlInput') && $('sbUrlInput').value) || current.sbUrl || '').trim(),
-      sbAnonKey: (($('sbAnonKeyInput') && $('sbAnonKeyInput').value) || current.sbAnonKey || '').trim(),
-      sbBucket: (($('sbBucketInput') && $('sbBucketInput').value) || current.sbBucket || '').trim(),
-      sbTables: (($('sbTablesInput') && $('sbTablesInput').value) || current.sbTables || '').trim()
-    };
-  }
-
   function bindEvents() {
     if ($('openSidebarBtn')) {
       $('openSidebarBtn').addEventListener('click', () => setSidebarOpen(true));
@@ -1571,6 +1571,7 @@
     if ($('openWebhookDrawerBtn')) {
       $('openWebhookDrawerBtn').addEventListener('click', () => toggleTopDrawer('webhookDrawer'));
     }
+
     document.querySelectorAll('[data-close-drawer]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-close-drawer');
