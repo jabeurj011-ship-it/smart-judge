@@ -1,413 +1,269 @@
-/**
- * github-sync.js
- * وحدة مزامنة الملفات مع GitHub لتطبيق Smart Judge
- * المستودع الافتراضي: jabeurj011-ship-it/smart-judge (الفرع: main)
- */
+(function () {
+  const STORAGE_KEY = "smart_judge_github_config_v1";
+  const memoryFallback = window.__sjGithubConfig || {};
 
-(() => {
-  'use strict';
-
-  const DEFAULTS = Object.freeze({
-    owner: 'jabeurj011-ship-it',
-    repo: 'smart-judge',
-    branch: 'main',
-    defaultPath: 'index.html',
-    storageKey: 'smart_judge_github_sync'
-  });
-
-  function cleanText(val) {
-    return String(val ?? '').trim();
-  }
-
-  function sanitizeName(name) {
-    const cleaned = cleanText(name).replace(/[\\/:*?"<>|]/g, '_');
-    return cleaned || 'index.html';
-  }
-
-  function readStoredConfig() {
+  function safeReadStorage() {
     try {
-      const raw = localStorage.getItem(DEFAULTS.storageKey);
+      const raw = localStorage.getItem(STORAGE_KEY);
       return raw ? JSON.parse(raw) : {};
-    } catch {
+    } catch (_) {
       return {};
     }
   }
 
-  function writeStoredConfig(cfg) {
+  function safeWriteStorage(data) {
     try {
-      localStorage.setItem(DEFAULTS.storageKey, JSON.stringify(cfg));
-      if (cfg.token) {
-        localStorage.setItem('github_token', cfg.token);
-        localStorage.setItem('smart_judge_token', cfg.token);
-      }
-    } catch (err) {
-      console.warn('[SmartJudge GitHub Sync] تعذر حفظ الإعدادات في localStorage:', err);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
-  function findSyncModal() {
-    const selectors = [
-      '.github-sync-modal',
-      '#githubSyncModal',
-      '[data-sync-modal="github"]',
-      '[data-modal="github-sync"]'
-    ];
-    for (const sel of selectors) {
-      const el = document.querySelector(sel);
-      if (el) return el;
-    }
-
-    const headings = [...document.querySelectorAll('h1, h2, h3, h4, div, span')];
-    for (const h of headings) {
-      if ((h.textContent || '').includes('مزامنة الملفات مع GitHub')) {
-        const container = h.closest('.modal, .dialog, .popup, [role="dialog"]') || h.parentElement?.parentElement;
-        if (container) return container;
-      }
-    }
-    return document;
+  function findField(patterns) {
+    const controls = Array.from(document.querySelectorAll("input, textarea, select"));
+    return (
+      controls.find((el) => {
+        const hay = `${el.id || ""} ${el.name || ""} ${el.placeholder || ""} ${el.getAttribute("aria-label") || ""}`.toLowerCase();
+        return patterns.some((p) => hay.includes(p.toLowerCase()));
+      }) || null
+    );
   }
 
-  function getSyncConfig() {
-    const scope = findSyncModal();
-    const inputs = [...scope.querySelectorAll('input, textarea')];
-    const stored = readStoredConfig();
+  function getFormFields() {
+    return {
+      owner: findField(["owner", "المالك", "jabeurj011"]),
+      repo: findField(["repo", "المستودع", "smart-judge"]),
+      branch: findField(["branch", "الفرع", "main"]),
+      token: findField(["token", "github token", "رمز"]),
+      filePath: findField(["مسار الملف", "path", "app.js"]),
+      commitMsg: findField(["رسالة التحديث", "commit"])
+    };
+  }
 
-    const matchField = (keywords) => {
-      for (const el of inputs) {
-        if (el.type === 'password') continue;
-        const meta = `${el.id || ''} ${el.name || ''} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''}`.toLowerCase();
-        if (keywords.some((k) => meta.includes(k.toLowerCase()))) {
-          const val = cleanText(el.value);
-          if (val) return val;
-        }
-      }
-      return '';
+  function getMergedConfig() {
+    const stored = safeReadStorage();
+    const fields = getFormFields();
+    const base = {
+      owner: "jabeurj011-ship-it",
+      repo: "smart-judge",
+      branch: "main",
+      token: "",
+      filePath: "",
+      commitMsg: "",
+      ...stored,
+      ...memoryFallback
     };
 
-    const owner =
-      matchField(['owner', 'المالك', 'jabeurj011']) ||
-      cleanText(stored.owner) ||
-      DEFAULTS.owner;
-
-    const repo =
-      matchField(['repo', 'المستودع', 'smart-judge']) ||
-      cleanText(stored.repo) ||
-      DEFAULTS.repo;
-
-    const branch =
-      matchField(['branch', 'الفرع', 'main']) ||
-      cleanText(stored.branch) ||
-      DEFAULTS.branch;
-
-    const filePath =
-      matchField(['path', 'file', 'index.html', 'مسار', 'ملف']) ||
-      cleanText(stored.filePath) ||
-      DEFAULTS.defaultPath;
-
-    const commitMessage =
-      matchField(['message', 'commit', 'التحديث', 'رسالة']) ||
-      cleanText(stored.commitMessage) ||
-      `Update ${filePath} via Smart Judge`;
-
-    const tokenInput = inputs.find(
-      (el) => el.type === 'password' || /token|توكن/i.test(`${el.id || ''} ${el.name || ''} ${el.placeholder || ''}`)
-    );
-
-    const token =
-      cleanText(tokenInput?.value) ||
-      cleanText(stored.token) ||
-      cleanText(localStorage.getItem('github_token')) ||
-      cleanText(localStorage.getItem('smart_judge_token'));
-
-    const config = { owner, repo, branch, filePath, commitMessage, token };
-    writeStoredConfig(config);
-    return config;
+    return {
+      owner: (fields.owner && fields.owner.value.trim()) || base.owner || "jabeurj011-ship-it",
+      repo: (fields.repo && fields.repo.value.trim()) || base.repo || "smart-judge",
+      branch: (fields.branch && fields.branch.value.trim()) || base.branch || "main",
+      token: (fields.token && fields.token.value.trim()) || base.token || "",
+      filePath: fields.filePath ? fields.filePath.value.trim() : (base.filePath || ""),
+      commitMsg: fields.commitMsg ? fields.commitMsg.value.trim() : (base.commitMsg || "")
+    };
   }
 
-  function getApprovedContent() {
-    const globalSources = [
-      window.approvedCode,
-      window.approvedFileContent,
-      window.smartJudgeApprovedContent,
-      window.lastApprovedCode,
-      window.lastSilentRunResult?.content,
-      window.lastSilentRunResult?.code,
-      window.currentApprovedFile?.content,
-      window.currentApprovedFile?.code
-    ];
-
-    for (const src of globalSources) {
-      if (typeof src === 'string' && src.trim().length > 0) {
-        return src;
-      }
+  function showStatusMessage(message) {
+    const candidates = Array.from(document.querySelectorAll("div, p, span, small"));
+    const target = candidates.find(
+      (el) =>
+        el.children.length === 0 &&
+        typeof el.textContent === "string" &&
+        (el.textContent.includes("التشغيل الصامت") ||
+          el.textContent.includes("المالك والمستودع") ||
+          el.textContent.includes("حفظ") ||
+          el.textContent.includes("GitHub"))
+    );
+    if (target) {
+      target.textContent = message;
     }
+  }
 
-    const domSelectors = [
-      '[data-approved-code]',
-      '[data-approved-content]',
-      '.approved-code pre',
-      '.approved-code code',
-      '.approved-code textarea',
-      '.silent-approved pre',
-      '.silent-approved code',
-      'textarea.approved-output',
-      'pre code',
-      'pre'
-    ];
+  function saveConfig(notifyUser = false) {
+    const current = getMergedConfig();
+    Object.assign(memoryFallback, current);
+    window.__sjGithubConfig = current;
+    window.SJ_GITHUB_CONFIG = current;
+    window.SJ_ACTIVE_GITHUB = current;
 
-    for (const sel of domSelectors) {
-      const elements = [...document.querySelectorAll(sel)];
-      for (let i = elements.length - 1; i >= 0; i--) {
-        const el = elements[i];
-        const raw = typeof el.value === 'string' ? el.value : (el.textContent ?? '');
-        const trimmed = raw.trim();
-        if (
-          trimmed.includes('<!DOCTYPE') ||
-          trimmed.includes('<html') ||
-          trimmed.includes('<head') ||
-          trimmed.includes('<body') ||
-          raw.split('\n').length >= 25
-        ) {
-          return raw;
+    const savedToLocal = safeWriteStorage(current);
+    if (notifyUser) {
+      showStatusMessage(
+        savedToLocal
+          ? "تم حفظ إعدادات GitHub محلياً بنجاح."
+          : "تم حفظ إعدادات GitHub في ذاكرة الجلسة الحالية."
+      );
+    }
+    return current;
+  }
+
+  function restoreConfigToInputs(forceOverwrite = false) {
+    const cfg = getMergedConfig();
+    const fields = getFormFields();
+
+    const applyValue = (input, val, fallbackDefault) => {
+      if (!input) return;
+      const currentVal = input.value.trim();
+      if (forceOverwrite || !currentVal || (fallbackDefault && currentVal === fallbackDefault)) {
+        if (val) {
+          input.value = val;
         }
       }
-    }
+    };
 
-    return '';
+    applyValue(fields.owner, cfg.owner, "");
+    applyValue(fields.repo, cfg.repo, "");
+    applyValue(fields.branch, cfg.branch, "");
+    applyValue(fields.token, cfg.token, "");
+    applyValue(fields.filePath, cfg.filePath, "");
+    applyValue(fields.commitMsg, cfg.commitMsg, "");
+
+    Object.assign(memoryFallback, cfg);
+    window.__sjGithubConfig = cfg;
+    window.SJ_GITHUB_CONFIG = cfg;
+    window.SJ_ACTIVE_GITHUB = cfg;
+    return cfg;
   }
 
-  function notifyUser(message, isError = false) {
-    if (isError) {
-      console.error('[SmartJudge GitHub Sync]', message);
-    } else {
-      console.log('[SmartJudge GitHub Sync]', message);
+  function fetchFileFromGithub(cfg, pathOverride) {
+    const owner = encodeURIComponent(cfg.owner || "jabeurj011-ship-it");
+    const repo = encodeURIComponent(cfg.repo || "smart-judge");
+    const branch = encodeURIComponent(cfg.branch || "main");
+    const filePath = (pathOverride || cfg.filePath || "").trim().replace(/^\/+/, "");
+
+    if (!filePath) {
+      return Promise.reject(new Error("يرجى إدخال مسار الملف أولاً (مثال: index.html)."));
     }
 
-    let toast = document.getElementById('sjGithubSyncToast');
-    if (!toast) {
-      toast = document.createElement('div');
-      toast.id = 'sjGithubSyncToast';
-      toast.setAttribute('role', 'status');
-      toast.style.cssText = [
-        'position:fixed',
-        'bottom:18px',
-        'left:14px',
-        'right:14px',
-        'z-index:999999',
-        'padding:12px 14px',
-        'border-radius:10px',
-        'font-size:13px',
-        'font-weight:600',
-        'line-height:1.5',
-        'text-align:center',
-        'box-shadow:0 8px 24px rgba(0,0,0,0.25)',
-        'font-family:system-ui,-apple-system,sans-serif',
-        'transition:opacity 0.2s ease'
-      ].join(';');
-      document.body.appendChild(toast);
-    }
-
-    toast.textContent = message;
-    toast.style.background = isError ? '#991b1b' : '#14532d';
-    toast.style.color = '#ffffff';
-    toast.style.display = 'block';
-    toast.style.opacity = '1';
-
-    clearTimeout(toast._hideTimer);
-    toast._hideTimer = setTimeout(() => {
-      toast.style.opacity = '0';
-      setTimeout(() => {
-        toast.style.display = 'none';
-      }, 220);
-    }, 6500);
-  }
-
-  function downloadForInspection() {
-    const content = getApprovedContent();
-    if (!content) {
-      notifyUser(
-        'تعذر العثور على نص النسخة المعتمدة في الصفحة؛ افتح عرض الكود المعتمد أو انسخه يدوياً.',
-        true
-      );
-      return false;
-    }
-
-    const cfg = getSyncConfig();
-    const baseName = sanitizeName((cfg.filePath.split('/').pop() || 'index.html'));
-    const mimeType = baseName.endsWith('.js')
-      ? 'application/javascript;charset=utf-8'
-      : baseName.endsWith('.css')
-        ? 'text/css;charset=utf-8'
-        : 'text/html;charset=utf-8';
-
-    const blob = new Blob([content], { type: mimeType });
-    const blobUrl = URL.createObjectURL(blob);
-
-    const link = document.createElement('a');
-    link.href = blobUrl;
-    link.download = baseName;
-    link.style.display = 'none';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
-    notifyUser(`تم بدء تنزيل الملف (${baseName}) للفحص.`);
-    return true;
-  }
-
-  function encodeUtf8ToBase64(text) {
-    const encoder = new TextEncoder();
-    const bytes = encoder.encode(text);
-    let binary = '';
-    const chunkSize = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-      const slice = bytes.subarray(i, i + chunkSize);
-      binary += String.fromCharCode(...slice);
-    }
-    return btoa(binary);
-  }
-
-  function buildContentsApiUrl(owner, repo, filePath, branch = '') {
-    const encodedPath = cleanText(filePath)
-      .replace(/^\/+/, '')
-      .split('/')
+    const encodedPath = filePath
+      .split("/")
       .filter(Boolean)
       .map(encodeURIComponent)
-      .join('/');
+      .join("/");
 
-    const base = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents/${encodedPath}`;
-    return branch ? `${base}?ref=${encodeURIComponent(branch)}` : base;
+    const apiUrl = `https://api.github.com/repos/${owner}/${repo}/contents/${encodedPath}?ref=${branch}`;
+    const headers = {
+      Accept: "application/vnd.github+json"
+    };
+    if (cfg.token) {
+      headers.Authorization = `Bearer ${cfg.token}`;
+    }
+
+    return fetch(apiUrl, { headers }).then(async (res) => {
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        throw new Error(`تعذّر جلب ${filePath} (${res.status}) ${errText.slice(0, 120)}`);
+      }
+      const data = await res.json();
+      if (!data.content) {
+        throw new Error(`الملف ${filePath} لا يحتوي على محتوى نصي مباشر.`);
+      }
+      const binaryStr = atob(data.content.replace(/\n/g, ""));
+      const bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i++) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      const content = new TextDecoder("utf-8").decode(bytes);
+      return { path: filePath, content, sha: data.sha };
+    });
   }
 
-  async function fetchCurrentFileSha(owner, repo, filePath, branch, token) {
-    const url = buildContentsApiUrl(owner, repo, filePath, branch);
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28'
-      }
+  function attachFetchedFileToSession(fileObj) {
+    window.SJ_FETCHED_GITHUB_FILES = window.SJ_FETCHED_GITHUB_FILES || {};
+    window.SJ_FETCHED_GITHUB_FILES[fileObj.path] = fileObj;
+
+    const msgBox = Array.from(document.querySelectorAll("textarea, input[type='text']")).find((el) => {
+      const ph = (el.placeholder || "").toLowerCase();
+      return ph.includes("اكتب رسالتك") || ph.includes("التعديل المطلوب");
     });
 
-    if (res.status === 404) {
-      return null;
-    }
-
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => ({}));
-      throw new Error(errJson.message || `تعذر التحقق من الملف الحالي (HTTP ${res.status})`);
-    }
-
-    const data = await res.json();
-    return data && typeof data.sha === 'string' ? data.sha : null;
-  }
-
-  async function uploadApprovedFile(triggerBtn) {
-    const cfg = getSyncConfig();
-    const content = getApprovedContent();
-
-    if (!cfg.owner || !cfg.repo || !cfg.branch) {
-      notifyUser('يرجى التأكد من تعبئة المالك والمستودع والفرع بشكل صحيح.', true);
-      return false;
-    }
-
-    if (!cfg.token) {
-      notifyUser('رمز GitHub غير موجود. ألصق الرمز في الخانة ثم اضغط حفظ الإعدادات.', true);
-      return false;
-    }
-
-    if (!content) {
-      notifyUser('نص النسخة المعتمدة غير متوفر للقراءة؛ تأكد من وجود النسخة المعتمدة في الصفحة.', true);
-      return false;
-    }
-
-    const originalLabel = triggerBtn ? triggerBtn.textContent : '';
-    if (triggerBtn) {
-      triggerBtn.disabled = true;
-      triggerBtn.textContent = 'جارٍ الرفع...';
-    }
-
-    try {
-      const existingSha = await fetchCurrentFileSha(
-        cfg.owner,
-        cfg.repo,
-        cfg.filePath,
-        cfg.branch,
-        cfg.token
-      );
-
-      const putUrl = buildContentsApiUrl(cfg.owner, cfg.repo, cfg.filePath);
-      const payload = {
-        message: cfg.commitMessage,
-        content: encodeUtf8ToBase64(content),
-        branch: cfg.branch
-      };
-
-      if (existingSha) {
-        payload.sha = existingSha;
-      }
-
-      const response = await fetch(putUrl, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${cfg.token}`,
-          Accept: 'application/vnd.github+json',
-          'Content-Type': 'application/json',
-          'X-GitHub-Api-Version': '2022-11-28'
-        },
-        body: JSON.stringify(payload)
-      });
-
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(result.message || `فشل رفع الملف إلى GitHub (HTTP ${response.status})`);
-      }
-
-      notifyUser(`تم رفع ${cfg.filePath} بنجاح إلى ${cfg.owner}/${cfg.repo} على الفرع ${cfg.branch}.`);
-      return true;
-    } catch (err) {
-      notifyUser(`خطأ أثناء الرفع: ${err.message}`, true);
-      return false;
-    } finally {
-      if (triggerBtn) {
-        triggerBtn.disabled = false;
-        triggerBtn.textContent = originalLabel || 'رفع النسخة المعتمدة';
+    if (msgBox) {
+      const marker = `--- [${fileObj.path}] ---\n${fileObj.content}\n--- نهاية [${fileObj.path}] ---`;
+      if (!msgBox.value.includes(`--- [${fileObj.path}] ---`)) {
+        msgBox.value = msgBox.value.trim()
+          ? `${msgBox.value.trim()}\n\n${marker}`
+          : marker;
+        msgBox.dispatchEvent(new Event("input", { bubbles: true }));
+        msgBox.dispatchEvent(new Event("change", { bubbles: true }));
       }
     }
   }
 
-  function bindSyncButtons() {
+  function bindUiEvents() {
+    const fields = getFormFields();
+    Object.values(fields).forEach((input) => {
+      if (!input) return;
+      input.addEventListener("input", () => saveConfig(false));
+      input.addEventListener("change", () => saveConfig(false));
+    });
+
     document.addEventListener(
-      'click',
+      "click",
       (event) => {
-        const clickable = event.target.closest('button, [role="button"], a');
-        if (!clickable) return;
+        const btn = event.target.closest("button");
+        if (!btn) return;
+        const label = (btn.textContent || "").trim();
 
-        const text = (clickable.textContent || '').trim();
-        if (text.includes('تنزيل للفحص')) {
+        if (label.includes("حفظ الإعدادات")) {
           event.preventDefault();
-          event.stopImmediatePropagation();
-          downloadForInspection();
-        } else if (text.includes('رفع النسخة المعتمدة')) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          uploadApprovedFile(clickable);
+          saveConfig(true);
+        } else if (label.includes("تنزيل للفحص")) {
+          const cfg = saveConfig(false);
+          restoreConfigToInputs(false);
+          if (cfg.filePath) {
+            showStatusMessage(`جاري جلب ${cfg.filePath} من GitHub...`);
+            fetchFileFromGithub(cfg)
+              .then((fileObj) => {
+                attachFetchedFileToSession(fileObj);
+                showStatusMessage(`تم تنزيل ${fileObj.path} وإضافته للفحص بنجاح.`);
+              })
+              .catch((err) => {
+                showStatusMessage(err.message || "تعذّر تنزيل الملف من GitHub.");
+              });
+          }
+        } else if (label.includes("سحب من GitHub")) {
+          const cfg = saveConfig(false);
+          restoreConfigToInputs(false);
+          window.SJ_ACTIVE_GITHUB = cfg;
         }
       },
       true
     );
+
+    const observer = new MutationObserver(() => {
+      const modalOpen = Array.from(document.querySelectorAll("div, h2, h3, span")).some(
+        (el) => el.textContent && el.textContent.includes("مزامنة الملفات مع GitHub")
+      );
+      if (modalOpen) {
+        restoreConfigToInputs(false);
+      }
+    });
+
+    observer.observe(document.body, { childList: true, subtree: true });
   }
 
-  bindSyncButtons();
-
-  window.githubSync = {
-    version: '1.0.0',
-    ready: true,
-    getSyncConfig,
-    getApprovedContent,
-    downloadForInspection,
-    uploadApprovedFile
+  window.SmartJudgeGithubSync = {
+    save: () => saveConfig(true),
+    restore: () => restoreConfigToInputs(true),
+    getConfig: getMergedConfig,
+    fetchFile: (filePath) => {
+      const cfg = getMergedConfig();
+      return fetchFileFromGithub(cfg, filePath).then((fileObj) => {
+        attachFetchedFileToSession(fileObj);
+        return fileObj;
+      });
+    }
   };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      restoreConfigToInputs(true);
+      bindUiEvents();
+    });
+  } else {
+    restoreConfigToInputs(true);
+    bindUiEvents();
+  }
 })();
