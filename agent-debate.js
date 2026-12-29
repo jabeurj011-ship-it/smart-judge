@@ -2,10 +2,7 @@
   const KEY_STORAGE = "sj_or_key_v3";
   const MODEL_STORAGE = "sj_or_model_v3";
   const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
-
-  const FALLBACK_MODELS = [
-    "openrouter/free"
-  ];
+  const DEFAULT_MODEL = "openrouter/free";
 
   const ROUTE_META = {
     code: { label: "مسار: كود ومنطق", badgeBg: "#dbeafe", badgeColor: "#1d4ed8" },
@@ -14,9 +11,9 @@
   };
 
   const AGENTS = [
-    { id: "qwen", round: 1, name: "Draft", model: "openrouter/free", maxTokens: 550, temperature: 0.5 },
-    { id: "deepseek", round: 2, name: "Audit", model: "openrouter/free", maxTokens: 450, temperature: 0.35 },
-    { id: "gemini", round: 3, name: "Judge", model: "openrouter/free", maxTokens: 600, temperature: 0.25 }
+    { id: "draft", round: 1, name: "Draft", maxTokens: 550, temperature: 0.5 },
+    { id: "audit", round: 2, name: "Audit", maxTokens: 450, temperature: 0.35 },
+    { id: "judge", round: 3, name: "Judge", maxTokens: 600, temperature: 0.25 }
   ];
 
   const state = {
@@ -35,11 +32,20 @@
   function savePref(key, val) {
     try { if (val) localStorage.setItem(key, val.trim()); else localStorage.removeItem(key); } catch (_) {}
   }
+  function isDeprecatedFreeSlug(model) {
+    const m = String(model || "").toLowerCase();
+    return m.includes(":free") || m.includes("gemini-2.0-flash-exp");
+  }
   function getApiKey() {
     return loadPref(KEY_STORAGE, "") || loadPref("openrouter_api_key", "") || String(window.SJ_OPENROUTER_KEY || "").trim();
   }
   function getModel() {
-    return loadPref(MODEL_STORAGE, "openrouter/free") || "openrouter/free";
+    const m = loadPref(MODEL_STORAGE, DEFAULT_MODEL) || DEFAULT_MODEL;
+    if (isDeprecatedFreeSlug(m)) {
+      savePref(MODEL_STORAGE, DEFAULT_MODEL);
+      return DEFAULT_MODEL;
+    }
+    return m;
   }
   function escapeHtml(str) {
     return String(str || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -93,7 +99,7 @@
 
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
-    const model = modelOverride || getModel() || agent.model;
+    const model = modelOverride || getModel();
 
     try {
       const res = await fetch(ENDPOINT, {
@@ -118,7 +124,7 @@
 
       if (!res.ok) {
         const errBody = await res.text().catch(() => "");
-        return { ok: false, text: `فشل (${res.status}): ${errBody.slice(0, 140)}` };
+        return { ok: false, text: `فشل (${res.status}): ${errBody.slice(0, 160)}` };
       }
 
       const data = await res.json();
@@ -134,14 +140,14 @@
   }
 
   async function askAgentSmart(agent, systemPrompt, userPrompt) {
-    const savedModel = getModel();
-    const models = Array.from(new Set(["openrouter/free", savedModel, agent.model, ...FALLBACK_MODELS].filter(Boolean)));
+    const primary = getModel();
+    const candidates = primary === DEFAULT_MODEL ? [DEFAULT_MODEL] : [primary, DEFAULT_MODEL];
     let last = { ok: false, text: "تعذّر الوصول للمزوّد." };
-    for (let i = 0; i < models.length; i++) {
-      const r = await askAgent(agent, systemPrompt, userPrompt, models[i]);
+    for (let i = 0; i < candidates.length; i++) {
+      const r = await askAgent(agent, systemPrompt, userPrompt, candidates[i]);
       if (r.ok) return r;
       last = r;
-      if (i < models.length - 1) await sleep(700);
+      if (i < candidates.length - 1) await sleep(700);
     }
     return last;
   }
@@ -223,7 +229,8 @@
     });
     document.getElementById("sj-council-save-key-btn").addEventListener("click", () => {
       savePref(KEY_STORAGE, document.getElementById("sj-council-key-input").value);
-      savePref(MODEL_STORAGE, document.getElementById("sj-council-model-input").value || "openrouter/free");
+      const chosen = document.getElementById("sj-council-model-input").value || DEFAULT_MODEL;
+      savePref(MODEL_STORAGE, isDeprecatedFreeSlug(chosen) ? DEFAULT_MODEL : chosen);
       document.getElementById("sj-council-key-bar").style.display = "none";
       setStatus("تم الحفظ.");
     });
@@ -293,24 +300,24 @@
     renderFeed();
 
     const startedAt = Date.now();
-    const [qwen, deepseek, gemini] = AGENTS;
+    const [draftAgent, auditAgent, judgeAgent] = AGENTS;
 
     try {
       setStatus("1/3 صياغة…");
       const p1 = getPrompts(state.route, 1, question, "", "");
-      const r1 = await askAgentSmart(qwen, p1.system, p1.user);
+      const r1 = await askAgentSmart(draftAgent, p1.system, p1.user);
       state.deliberation.push({ label: "صياغة", text: r1.text });
 
       await sleep(600);
       setStatus("2/3 تدقيق…");
       const p2 = getPrompts(state.route, 2, question, r1.ok ? r1.text : "", "");
-      const r2 = await askAgentSmart(deepseek, p2.system, p2.user);
+      const r2 = await askAgentSmart(auditAgent, p2.system, p2.user);
       state.deliberation.push({ label: "تدقيق", text: r2.text });
 
       await sleep(600);
       setStatus("3/3 حسم…");
       const p3 = getPrompts(state.route, 3, question, r1.ok ? r1.text : "", r2.ok ? r2.text : "");
-      const r3 = await askAgentSmart(gemini, p3.system, p3.user);
+      const r3 = await askAgentSmart(judgeAgent, p3.system, p3.user);
 
       const elapsedMs = Date.now() - startedAt;
       if (r3.ok) {
