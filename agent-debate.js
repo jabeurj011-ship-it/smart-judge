@@ -4,9 +4,33 @@
   const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
   const AGENTS = [
-    { id: "qwen", name: "Qwen Coder", role: "معماري ومصمم حلول", color: "#1d4ed8", model: "qwen/qwen-2.5-coder-32b-instruct:free" },
-    { id: "deepseek", name: "DeepSeek", role: "ناقد ومفكّر في المخاطر", color: "#b45309", model: "deepseek/deepseek-chat-v3-0324:free" },
-    { id: "gemini", name: "Gemini / Judge", role: "قاضٍ وموحّد للقرار", color: "#0f766e", model: "google/gemini-2.0-flash-exp:free" }
+    {
+      id: "qwen",
+      name: "Qwen Coder",
+      role: "معماري ومصمم حلول",
+      color: "#1d4ed8",
+      model: "qwen/qwen-2.5-coder-32b-instruct:free",
+      maxTokens: 240,
+      temperature: 0.7
+    },
+    {
+      id: "deepseek",
+      name: "DeepSeek",
+      role: "ناقد ومفكّر في المخاطر",
+      color: "#b45309",
+      model: "deepseek/deepseek-chat-v3-0324:free",
+      maxTokens: 240,
+      temperature: 0.55
+    },
+    {
+      id: "gemini",
+      name: "Gemini / Judge",
+      role: "قاضٍ وموحّد للقرار",
+      color: "#0f766e",
+      model: "google/gemini-2.0-flash-exp:free",
+      maxTokens: 190,
+      temperature: 0.4
+    }
   ];
 
   const state = {
@@ -51,7 +75,13 @@
   }
 
   function formatAgentText(str) {
-    const safe = escapeHtml(str || "");
+    const cleaned = String(str || "")
+      .replace(/^#{1,6}\s*/gm, "")
+      .replace(/^\s*---+\s*$/gm, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
+    const safe = escapeHtml(cleaned);
     return safe.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   }
 
@@ -59,7 +89,7 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  async function askAgent(agent, systemPrompt, userPrompt, timeoutMs = 25000) {
+  async function askAgent(agent, systemPrompt, userPrompt, timeoutMs = 35000) {
     const apiKey = getApiKey();
     if (!apiKey) {
       return { ok: false, text: "أدخل مفتاح OpenRouter أولاً من زر «المفتاح» داخل النافذة." };
@@ -83,7 +113,8 @@
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt }
           ],
-          temperature: 0.7
+          temperature: agent.temperature ?? 0.6,
+          max_tokens: agent.maxTokens ?? 240
         }),
         signal: controller ? controller.signal : undefined
       });
@@ -114,7 +145,7 @@
       if (res.ok) return res;
       lastError = res.text;
       if (attempt < retries) {
-        await sleep(1400 * (attempt + 1));
+        await sleep(1500 * (attempt + 1));
       }
     }
     return { ok: false, text: lastError };
@@ -179,7 +210,7 @@
 
       <div id="sj-council-feed" style="flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;">
         <div style="padding:12px;border-radius:12px;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:13px;">
-          اكتب سؤالك بالأسفل واضغط <strong>إرسال للحوار</strong>. سيتناقش الوكلاء (المعماري، الناقد، القاضي) في جولات متتالية وسترى ردودهم هنا مباشرة.
+          اكتب سؤالاً محدداً بالأسفل واضغط <strong>إرسال للحوار</strong>. ستحصل على 3 أفكار مركّزة، ثم نقد مباشر، ثم قرار نهائي موجز.
         </div>
       </div>
 
@@ -244,7 +275,7 @@
     if (!feed) return;
 
     if (!state.messages.length) {
-      feed.innerHTML = `<div style="padding:12px;border-radius:12px;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:13px;">اكتب سؤالك بالأسفل واضغط <strong>إرسال للحوار</strong>.</div>`;
+      feed.innerHTML = `<div style="padding:12px;border-radius:12px;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:13px;">اكتب سؤالاً محدداً بالأسفل واضغط <strong>إرسال للحوار</strong>.</div>`;
       return;
     }
 
@@ -296,11 +327,11 @@
     const [qwen, deepseek, gemini] = AGENTS;
 
     try {
-      // الجولة 1: المعماري
-      setStatus("الجولة 1/3: Qwen Coder يطرح الفكرة...");
+      // الجولة 1: 3 أفكار ملموسة فقط
+      setStatus("الجولة 1/3: Qwen Coder يطرح 3 أفكار...");
       const r1 = await askAgentWithRetry(
         qwen,
-        "أنت معماري منتجات ومبرمج. قدم فكرة عملية ومباشرة لسؤال المستخدم في نقاط مختصرة بالعربية.",
+        "أنت معماري منتجات مباشر. أجب عن سؤال المستخدم بـ 3 أفكار ملموسة فقط، كل فكرة في سطرين: (اسم الفكرة - الفئة المستهدفة - مصدر الدخل). ممنوع المقدمات الطويلة أو شرح البنية التقنية العامة.",
         question
       );
       state.messages.push({
@@ -317,11 +348,11 @@
 
       await sleep(1200);
 
-      // الجولة 2: الناقد
-      setStatus("الجولة 2/3: DeepSeek ينتقد ويطوّر...");
+      // الجولة 2: نقد فكرة واحدة وتعديل فوري
+      setStatus("الجولة 2/3: DeepSeek ينتقد فكرة واحدة...");
       const r2 = await askAgentWithRetry(
         deepseek,
-        "أنت ناقد ومحلل مخاطر. اقرأ رد Qwen Coder، اذكر نقطة ضعف أو تحدياً حقيقياً، واقترح تحسيناً عملياً بالعربية.",
+        "أنت ناقد عملي حاد. اختر فكرة واحدة فقط من رد Qwen Coder، واذكر: 1) أضعف نقطة فيها 2) كيف تعالجها خلال أسبوع. حد أقصى 5 أسطر بالعربية.",
         `السؤال: ${question}\nرد Qwen Coder:\n${r1.text}`
       );
       const criticText = r2.ok
@@ -341,11 +372,11 @@
 
       await sleep(1200);
 
-      // الجولة 3: القاضي (تستمر حتى لو فشل الناقد)
-      setStatus("الجولة 3/3: Gemini / Judge يصدر الخلاصة...");
+      // الجولة 3: قرار نهائي من 3 أسطر فقط
+      setStatus("الجولة 3/3: Gemini / Judge يحسم القرار...");
       const r3 = await askAgentWithRetry(
         gemini,
-        "أنت القاضي النهائي. اجمع أفضل ما في النقاش وقدّم خطة تنفيذ واضحة ومباشرة بالعربية.",
+        "أنت القاضي النهائي. أخرج قراراً من 3 أسطر فقط بالضبط: السطر 1: الفكرة الفائزة. السطر 2: أول خطوة تنفيذ اليوم. السطر 3: سؤال توضيحي واحد فقط. ممنوع القوائم الطويلة.",
         `السؤال: ${question}\n\nالمعماري:\n${r1.text}\n\nالناقد:\n${criticText}`
       );
       state.messages.push({
