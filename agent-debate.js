@@ -3,6 +3,13 @@
   const MODEL_STORAGE = "sj_or_model_v3";
   const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
+  const FALLBACK_MODELS = [
+    "openrouter/free",
+    "deepseek/deepseek-chat-v3-0324:free",
+    "qwen/qwen-2.5-coder-32b-instruct:free",
+    "google/gemini-2.0-flash-exp:free"
+  ];
+
   const AGENTS = [
     {
       id: "qwen",
@@ -11,7 +18,7 @@
       role: "معماري ومصمم حلول",
       color: "#1d4ed8",
       model: "qwen/qwen-2.5-coder-32b-instruct:free",
-      maxTokens: 190,
+      maxTokens: 420,
       temperature: 0.65
     },
     {
@@ -21,7 +28,7 @@
       role: "ناقد ومفكّر في المخاطر",
       color: "#b45309",
       model: "deepseek/deepseek-chat-v3-0324:free",
-      maxTokens: 190,
+      maxTokens: 420,
       temperature: 0.5
     },
     {
@@ -31,7 +38,7 @@
       role: "قاضٍ وموحّد للقرار",
       color: "#0f766e",
       model: "google/gemini-2.0-flash-exp:free",
-      maxTokens: 160,
+      maxTokens: 340,
       temperature: 0.35
     }
   ];
@@ -93,7 +100,35 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  async function askAgent(agent, systemPrompt, userPrompt, timeoutMs = 24000, modelOverride = null) {
+  function extractTextFromResponse(data) {
+    const choice = data?.choices?.[0];
+    if (!choice) return "";
+
+    const msg = choice.message || {};
+    if (typeof msg.content === "string" && msg.content.trim()) {
+      return msg.content.trim();
+    }
+
+    if (Array.isArray(msg.content)) {
+      const joined = msg.content
+        .map((part) => (typeof part === "string" ? part : part?.text || ""))
+        .join("\n")
+        .trim();
+      if (joined) return joined;
+    }
+
+    if (typeof msg.reasoning === "string" && msg.reasoning.trim()) {
+      return msg.reasoning.trim();
+    }
+
+    if (typeof choice.text === "string" && choice.text.trim()) {
+      return choice.text.trim();
+    }
+
+    return "";
+  }
+
+  async function askAgent(agent, systemPrompt, userPrompt, timeoutMs = 28000, modelOverride = null) {
     const apiKey = getApiKey();
     if (!apiKey) {
       return { ok: false, text: "أدخل مفتاح OpenRouter أولاً من زر «المفتاح» داخل النافذة." };
@@ -101,6 +136,7 @@
 
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    const selectedModel = modelOverride || getModel() || agent.model;
 
     try {
       const res = await fetch(ENDPOINT, {
@@ -112,13 +148,13 @@
           "X-Title": "Smart Judge Council"
         },
         body: JSON.stringify({
-          model: modelOverride || getModel() || agent.model,
+          model: selectedModel,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt }
           ],
           temperature: agent.temperature ?? 0.55,
-          max_tokens: agent.maxTokens ?? 190
+          max_tokens: agent.maxTokens ?? 380
         }),
         signal: controller ? controller.signal : undefined
       });
@@ -129,11 +165,11 @@
       }
 
       const data = await res.json();
-      const text = data?.choices?.[0]?.message?.content;
-      if (!text || !String(text).trim()) {
-        return { ok: false, text: `أعاد ${agent.name} رداً فارغاً.` };
+      const text = extractTextFromResponse(data);
+      if (!text) {
+        return { ok: false, text: `أعاد ${agent.name} رداً فارغاً (${selectedModel}).` };
       }
-      return { ok: true, text: String(text).trim() };
+      return { ok: true, text, modelUsed: selectedModel };
     } catch (err) {
       const reason = err?.name === "AbortError" ? "انتهت مهلة الاتصال" : (err?.message || "تعذّر الاتصال");
       return { ok: false, text: `خطأ شبكة مع ${agent.name}: ${reason}` };
@@ -143,14 +179,23 @@
   }
 
   async function askAgentSmart(agent, systemPrompt, userPrompt) {
-    const primary = await askAgent(agent, systemPrompt, userPrompt, 24000);
-    if (primary.ok) return primary;
+    const candidates = Array.from(
+      new Set([getModel(), agent.model, ...FALLBACK_MODELS].filter(Boolean))
+    );
 
-    await sleep(900);
-    const fallback = await askAgent(agent, systemPrompt, userPrompt, 24000, "openrouter/free");
-    if (fallback.ok) return fallback;
+    let lastResult = { ok: false, text: `تعذّر وصول رد من ${agent.name}.` };
 
-    return primary;
+    for (let i = 0; i < candidates.length; i++) {
+      const model = candidates[i];
+      const res = await askAgent(agent, systemPrompt, userPrompt, 28000, model);
+      if (res.ok) return res;
+      lastResult = res;
+      if (i < candidates.length - 1) {
+        await sleep(800);
+      }
+    }
+
+    return lastResult;
   }
 
   function buildQuickFallback(agent, reason) {
@@ -159,7 +204,7 @@
         "1. حاسبة اشتراكات وفواتير العائلة (تنبيهات استحقاق + تصدير PDF) — اشتراك شهري بسيط.",
         "2. منصة حجز صيانة منزلية سريعة (سباكة/كهرباء حسب الحي) — عمولة على الطلب.",
         "3. مساعد قوائم تسوّق ومقارنة أسعار محلية — إعلانات محلية أو خطة Pro.",
-        `(ملاحظة: أفكار أولية بسبب ${reason || "مهلة شبكة"})`
+        `(ملاحظة: أفكار أولية بسبب ${reason || "تعذر الاستجابة"})`
       ].join("\n");
     }
     if (agent.id === "gemini") {
@@ -167,10 +212,10 @@
         "السطر 1: الفكرة الفائزة هي أداة متابعة اشتراكات/فواتير مع تنبيهات واستخدام مجاني محدود.",
         "السطر 2: انشر صفحة هبوط + نموذج تسجيل مسبق اليوم واختبر اهتمام 10 مستخدمين.",
         "السطر 3: هل تستهدف السوق المحلي أم الأسواق الناطقة بالإنجليزية؟",
-        `(تنبيه: ${reason || "مهلة شبكة"})`
+        `(تنبيه: ${reason || "تعذر الاستجابة"})`
       ].join("\n");
     }
-    return `تعذّر وصول رد مباشر في هذه الجولة (${reason || "مهلة شبكة"}).`;
+    return `تعذّر وصول رد مباشر في هذه الجولة (${reason || "تعذر الاستجابة"}).`;
   }
 
   function getPromptsForRound(round, question, coderText, criticText) {
