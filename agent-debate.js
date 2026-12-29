@@ -50,11 +50,23 @@
       .replace(/"/g, "&quot;");
   }
 
-  async function askAgent(agent, systemPrompt, userPrompt) {
+  function formatAgentText(str) {
+    const safe = escapeHtml(str || "");
+    return safe.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  }
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function askAgent(agent, systemPrompt, userPrompt, timeoutMs = 25000) {
     const apiKey = getApiKey();
     if (!apiKey) {
       return { ok: false, text: "أدخل مفتاح OpenRouter أولاً من زر «المفتاح» داخل النافذة." };
     }
+
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
     try {
       const res = await fetch(ENDPOINT, {
@@ -72,7 +84,8 @@
             { role: "user", content: userPrompt }
           ],
           temperature: 0.7
-        })
+        }),
+        signal: controller ? controller.signal : undefined
       });
 
       if (!res.ok) {
@@ -87,14 +100,29 @@
       }
       return { ok: true, text: String(text).trim() };
     } catch (err) {
-      return { ok: false, text: `خطأ شبكة مع ${agent.name}: ${err?.message || "تعذّر الاتصال"}` };
+      const reason = err?.name === "AbortError" ? "انتهت مهلة الاتصال" : (err?.message || "تعذّر الاتصال");
+      return { ok: false, text: `خطأ شبكة مع ${agent.name}: ${reason}` };
+    } finally {
+      if (timer) clearTimeout(timer);
     }
+  }
+
+  async function askAgentWithRetry(agent, systemPrompt, userPrompt, retries = 2) {
+    let lastError = "";
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      const res = await askAgent(agent, systemPrompt, userPrompt);
+      if (res.ok) return res;
+      lastError = res.text;
+      if (attempt < retries) {
+        await sleep(1400 * (attempt + 1));
+      }
+    }
+    return { ok: false, text: lastError };
   }
 
   function createUI() {
     if (document.getElementById("sj-council-fab")) return;
 
-    // زر عائم لفتح نافذة الحوار في أي وقت
     const fab = document.createElement("button");
     fab.id = "sj-council-fab";
     fab.type = "button";
@@ -116,7 +144,6 @@
     ].join(";");
     document.body.appendChild(fab);
 
-    // النافذة الكاملة للحوار والتفاعل
     const modal = document.createElement("div");
     modal.id = "sj-council-modal";
     modal.style.cssText = [
@@ -237,7 +264,7 @@
               <strong style="color:${m.error ? "#b91c1c" : m.color};">${escapeHtml(m.agentName)} — ${escapeHtml(m.role)}</strong>
               <span style="color:#64748b;">الجولة ${m.round}</span>
             </div>
-            <div style="white-space:pre-wrap;">${escapeHtml(m.text)}</div>
+            <div style="white-space:pre-wrap;">${formatAgentText(m.text)}</div>
           </div>
         `;
       })
@@ -269,37 +296,69 @@
     const [qwen, deepseek, gemini] = AGENTS;
 
     try {
-      // الجولة 1: طرح أولي من المعماري والناقد
+      // الجولة 1: المعماري
       setStatus("الجولة 1/3: Qwen Coder يطرح الفكرة...");
-      const r1 = await askAgent(
+      const r1 = await askAgentWithRetry(
         qwen,
         "أنت معماري منتجات ومبرمج. قدم فكرة عملية ومباشرة لسؤال المستخدم في نقاط مختصرة بالعربية.",
         question
       );
-      state.messages.push({ type: "agent", round: 1, agentName: qwen.name, role: qwen.role, color: qwen.color, text: r1.text, error: !r1.ok });
+      state.messages.push({
+        type: "agent",
+        round: 1,
+        agentName: qwen.name,
+        role: qwen.role,
+        color: qwen.color,
+        text: r1.text,
+        error: !r1.ok
+      });
       renderFeed();
-      if (!r1.ok) return;
+      if (!r1.ok && !getApiKey()) return;
 
+      await sleep(1200);
+
+      // الجولة 2: الناقد
       setStatus("الجولة 2/3: DeepSeek ينتقد ويطوّر...");
-      const r2 = await askAgent(
+      const r2 = await askAgentWithRetry(
         deepseek,
         "أنت ناقد ومحلل مخاطر. اقرأ رد Qwen Coder، اذكر نقطة ضعف أو تحدياً حقيقياً، واقترح تحسيناً عملياً بالعربية.",
         `السؤال: ${question}\nرد Qwen Coder:\n${r1.text}`
       );
-      state.messages.push({ type: "agent", round: 2, agentName: deepseek.name, role: deepseek.role, color: deepseek.color, text: r2.text, error: !r2.ok });
-      renderFeed();
-      if (!r2.ok) return;
+      const criticText = r2.ok
+        ? r2.text
+        : `تعذّر وصول رد الناقد في هذه الجولة (${r2.text}). سأتابع التحكيم بناءً على طرح المعماري.`;
 
-      // الجولة 3: القاضي يحسم ويجمع أفضل ما في الحوار
+      state.messages.push({
+        type: "agent",
+        round: 2,
+        agentName: deepseek.name,
+        role: deepseek.role,
+        color: deepseek.color,
+        text: criticText,
+        error: !r2.ok
+      });
+      renderFeed();
+
+      await sleep(1200);
+
+      // الجولة 3: القاضي (تستمر حتى لو فشل الناقد)
       setStatus("الجولة 3/3: Gemini / Judge يصدر الخلاصة...");
-      const r3 = await askAgent(
+      const r3 = await askAgentWithRetry(
         gemini,
         "أنت القاضي النهائي. اجمع أفضل ما في النقاش وقدّم خطة تنفيذ واضحة ومباشرة بالعربية.",
-        `السؤال: ${question}\n\nالمعماري:\n${r1.text}\n\nالناقد:\n${r2.text}`
+        `السؤال: ${question}\n\nالمعماري:\n${r1.text}\n\nالناقد:\n${criticText}`
       );
-      state.messages.push({ type: "agent", round: 3, agentName: gemini.name, role: gemini.role, color: gemini.color, text: r3.text, error: !r3.ok });
+      state.messages.push({
+        type: "agent",
+        round: 3,
+        agentName: gemini.name,
+        role: gemini.role,
+        color: gemini.color,
+        text: r3.text,
+        error: !r3.ok
+      });
       renderFeed();
-      setStatus("اكتمل الحوار.");
+      setStatus(r3.ok ? "اكتمل الحوار." : "اكتمل الحوار مع تنبيه اتصال.");
     } finally {
       state.running = false;
       if (sendBtn) {
