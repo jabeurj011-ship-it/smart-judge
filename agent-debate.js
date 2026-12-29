@@ -1,13 +1,16 @@
 (function () {
-  const DEBATE_STORAGE_KEY = "sj_agent_debate_history_v1";
+  const DEBATE_STORAGE_KEY = "sj_agent_debate_history_v2";
+  const OPENROUTER_KEY_STORAGE = "sj_openrouter_api_key_v1";
+  const OPENROUTER_MODEL_STORAGE = "sj_openrouter_model_v1";
+
   const state = {
     running: false,
     rounds: 2,
     history: [],
     agents: [
-      { id: "coder", name: "Qwen Coder", role: "مبرمج ومعماري" },
-      { id: "critic", name: "DeepSeek", role: "ناقد أمني ومنطقي" },
-      { id: "judge", name: "Gemini / GPT-OSS", role: "قاضٍ وحاسم للإجماع" }
+      { id: "coder", name: "Qwen Coder", role: "تحليل تقني وبناء", model: "qwen/qwen-2.5-coder-32b-instruct:free" },
+      { id: "critic", name: "DeepSeek", role: "نقد وتدقيق المخاطر", model: "deepseek/deepseek-chat-v3-0324:free" },
+      { id: "judge", name: "Gemini / GPT-OSS", role: "خلاصة وحسم نهائي", model: "google/gemini-2.0-flash-exp:free" }
     ]
   };
 
@@ -22,7 +25,53 @@
 
   function safeSaveHistory(items) {
     try {
-      sessionStorage.setItem(DEBATE_STORAGE_KEY, JSON.stringify(items.slice(-30)));
+      sessionStorage.setItem(DEBATE_STORAGE_KEY, JSON.stringify(items.slice(-40)));
+    } catch (_) {}
+  }
+
+  function getOpenRouterKey() {
+    try {
+      const direct =
+        localStorage.getItem(OPENROUTER_KEY_STORAGE) ||
+        localStorage.getItem("openrouter_api_key") ||
+        localStorage.getItem("OPENROUTER_API_KEY") ||
+        window.SJ_OPENROUTER_KEY ||
+        "";
+      return String(direct || "").trim();
+    } catch (_) {
+      return String(window.SJ_OPENROUTER_KEY || "").trim();
+    }
+  }
+
+  function setOpenRouterKey(key) {
+    const clean = String(key || "").trim();
+    window.SJ_OPENROUTER_KEY = clean;
+    try {
+      if (clean) {
+        localStorage.setItem(OPENROUTER_KEY_STORAGE, clean);
+      } else {
+        localStorage.removeItem(OPENROUTER_KEY_STORAGE);
+      }
+    } catch (_) {}
+  }
+
+  function getOpenRouterModel() {
+    try {
+      return (
+        localStorage.getItem(OPENROUTER_MODEL_STORAGE) ||
+        window.SJ_OPENROUTER_MODEL ||
+        "openrouter/free"
+      ).trim();
+    } catch (_) {
+      return "openrouter/free";
+    }
+  }
+
+  function setOpenRouterModel(model) {
+    const clean = String(model || "").trim() || "openrouter/free";
+    window.SJ_OPENROUTER_MODEL = clean;
+    try {
+      localStorage.setItem(OPENROUTER_MODEL_STORAGE, clean);
     } catch (_) {}
   }
 
@@ -54,110 +103,94 @@
     const fileSummaries = fileNames.slice(0, 8).map((name) => {
       const item = filesMap[name] || {};
       const content = String(item.content || "");
-      const lines = content.split("\n").length;
-      const hasFetch = content.includes("fetch(");
-      const hasCatch = content.includes(".catch(") || content.includes("try {");
-      const hasSupabase = content.toLowerCase().includes("supabase");
-      return `- ${name} (${lines} سطر | fetch:${hasFetch ? "نعم" : "لا"} | catch:${hasCatch ? "نعم" : "لا"} | supabase:${hasSupabase ? "نعم" : "لا"})`;
+      return `- ${name} (${content.split("\n").length} سطر)`;
     });
 
-    const supaSnap = window.SJ_SUPABASE_SNAPSHOT || null;
-    let supaInfo = "غير مسحوب بعد أو أعاد 0 عنصر/ملف.";
-    if (supaSnap && typeof supaSnap === "object") {
-      supaInfo = Object.entries(supaSnap)
-        .map(([tbl, val]) => {
-          const count = Array.isArray(val && val.rows) ? val.rows.length : 0;
-          const err = val && val.error ? ` (${val.error})` : "";
-          return `${tbl}: ${count} صف${err}`;
-        })
-        .join(" | ");
-    }
+    const isCodeAuditRequest =
+      fileNames.length > 0 ||
+      /(supabase|github|rls|auto_rules|inbox_messages|كود|ملف|مزامنة|خطأ|bug)/i.test(userPrompt);
 
     return {
-      userPrompt: userPrompt || "فحص الترابط الكامل لمشروع Smart Judge مع GitHub وSupabase وتفادي تعليق الإدخال.",
+      userPrompt,
       fileNames,
       fileSummaries,
-      supaInfo
+      isCodeAuditRequest
     };
   }
 
-  async function tryExternalProviderCall(agent, systemPrompt, userMessage) {
+  async function callOpenRouterAgent(agent, systemPrompt, userMessage) {
+    const apiKey = getOpenRouterKey();
+    if (!apiKey) {
+      return { ok: false, error: "مفتاح OpenRouter غير مضبوط. اضغط «إعداد المفتاح» لإضافته محلياً." };
+    }
+
+    const endpoint = window.SJ_OPENROUTER_ENDPOINT || "https://openrouter.ai/api/v1/chat/completions";
+    const model = getOpenRouterModel() || agent.model;
+
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          "HTTP-Referer": window.location.origin || "https://github.com",
+          "X-Title": "Smart Judge"
+        },
+        body: JSON.stringify({
+          model,
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userMessage }
+          ],
+          temperature: 0.6
+        })
+      });
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => "");
+        return { ok: false, error: `خطأ OpenRouter (${res.status}): ${errText.slice(0, 140)}` };
+      }
+
+      const data = await res.json();
+      const content =
+        data &&
+        data.choices &&
+        data.choices[0] &&
+        data.choices[0].message &&
+        data.choices[0].message.content;
+
+      if (!content || !String(content).trim()) {
+        return { ok: false, error: "أعاد المزوّد رداً فارغاً." };
+      }
+
+      return { ok: true, text: String(content).trim() };
+    } catch (err) {
+      return { ok: false, error: `تعذّر الاتصال بـ OpenRouter: ${err && err.message ? err.message : "خطأ شبكة"}` };
+    }
+  }
+
+  async function tryExternalHooks(agent, systemPrompt, userMessage) {
     const hooks = [
       window.SmartJudgeAskProvider,
       window.sjCallProvider,
       window.callActiveProvider
     ].filter((fn) => typeof fn === "function");
 
-    if (!hooks.length) return null;
-
-    try {
-      const res = await hooks[0]({
-        agentId: agent.id,
-        agentName: agent.name,
-        role: agent.role,
-        system: systemPrompt,
-        prompt: userMessage
-      });
-      if (typeof res === "string" && res.trim()) return res.trim();
-      if (res && typeof res.text === "string" && res.text.trim()) return res.text.trim();
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function buildLocalAgentReply(agent, round, ctx, previousRoundText) {
-    const filesCount = ctx.fileNames.length;
-    const firstFile = ctx.fileNames[0] || "github-sync.js";
-
-    if (round === 1) {
-      if (agent.id === "coder") {
-        return [
-          `أبدأ بفحص المهمة: "${ctx.userPrompt.slice(0, 120)}".`,
-          filesCount
-            ? `الملفات المتوفرة في الذاكرة (${filesCount}): ${ctx.fileNames.slice(0, 5).join(", ")}.`
-            : "لا توجد ملفات مرفقة في الذاكرة حالياً؛ أنصح بالاعتماد على الفحص الموضعي لـ github-sync.js وproject-connectors.js.",
-          `أقترح إبقاء محتوى الملفات داخل window.SJ_PROJECT_FILES وعدم حقنه في textarea لتفادي ثقل الهاتف.`
-        ].join(" ");
-      }
-      if (agent.id === "critic") {
-        return [
-          `أرصد نقطتين حرجتين: (1) حالة Supabase الحالية (${ctx.supaInfo})،`,
-          `(2) احتمال فقدان الملفات عند التحديث إذا لم يُفصل التنزيل عن الكتابة.`,
-          `يجب التحقق من سياسات SELECT على auto_rules وinbox_messages قبل الاعتماد على الجلب التلقائي.`
-        ].join(" ");
-      }
-      return [
-        `ملخصي الأولي: الأولوية الآن هي استقرار التحرير على الهاتف،`,
-        `ثم توحيد مصدر الملفات (${firstFile})، ثم حسم صلاحيات القراءة في Supabase.`
-      ].join(" ");
+    if (hooks.length) {
+      try {
+        const res = await hooks[0]({
+          agentId: agent.id,
+          agentName: agent.name,
+          role: agent.role,
+          system: systemPrompt,
+          prompt: userMessage
+        });
+        if (typeof res === "string" && res.trim()) return { ok: true, text: res.trim() };
+        if (res && typeof res.text === "string" && res.text.trim()) return { ok: true, text: res.text.trim() };
+      } catch (_) {}
     }
 
-    if (round === 2) {
-      if (agent.id === "coder") {
-        return [
-          `أتفق مع DeepSeek بشأن RLS. سأحافظ على حقول GitHub في localStorage مع fallback في الذاكرة،`,
-          `وأربط زر الحذف (×) بمسح الملف من المصفوفة فقط دون لمس رسالة المستخدم.`
-        ].join(" ");
-      }
-      if (agent.id === "critic") {
-        return [
-          `ملاحظة إضافية على رد Qwen: عند تخزين لقطات في sessionStorage يجب لفها بـ try/catch`,
-          `حتى لا يرمي المتصفح QuotaExceededError على الهواتف ذات الذاكرة المحدودة.`
-        ].join(" ");
-      }
-      return [
-        `أعتمد النقاش: لا يوجد تعارض جوهري بين الطرفين؛`,
-        `الحل الأمثل هو فصل واجهة الحوار في لوحة مستقلة عن مربع الإدخال.`
-      ].join(" ");
-    }
-
-    return [
-      `قرار الإجماع النهائي:`,
-      `1) إبقاء textarea خالياً من أكواد الملفات الكبيرة.`,
-      `2) اعتماد ${ctx.supaInfo} كمرجع تشخيصي لـ Supabase.`,
-      `3) تشغيل التحكيم الموحد على الملفات المحددة في الشريط العلوي فقط.`
-    ].join(" ");
+    return callOpenRouterAgent(agent, systemPrompt, userMessage);
   }
 
   function ensurePanel() {
@@ -180,15 +213,21 @@
 
     panel.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-        <strong>🗣️ حوار الوكلاء (Multi-Agent Debate)</strong>
+        <strong>🗣️ حوار الوكلاء (OpenRouter)</strong>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button id="sj-start-debate-btn" type="button" style="padding:6px 10px;border:0;border-radius:8px;background:#1d4ed8;color:#fff;cursor:pointer;">بدء الحوار</button>
+          <button id="sj-key-debate-btn" type="button" style="padding:6px 10px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#0f172a;cursor:pointer;">إعداد المفتاح</button>
           <button id="sj-copy-debate-btn" type="button" style="padding:6px 10px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#0f172a;cursor:pointer;">نسخ الملخص</button>
           <button id="sj-toggle-debate-btn" type="button" style="padding:6px 10px;border:1px solid #94a3b8;border-radius:8px;background:#fff;color:#0f172a;cursor:pointer;">طي/فتح</button>
         </div>
       </div>
+      <div id="sj-debate-key-box" style="display:none;gap:6px;flex-wrap:wrap;margin-bottom:8px;padding:8px;background:#fff;border:1px solid #e2e8f0;border-radius:10px;">
+        <input id="sj-or-key-input" type="password" placeholder="sk-or-v1-..." style="flex:1;min-width:180px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;" />
+        <input id="sj-or-model-input" type="text" placeholder="openrouter/free" style="width:180px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:8px;" />
+        <button id="sj-or-save-btn" type="button" style="padding:7px 12px;border:0;border-radius:8px;background:#0f766e;color:#fff;cursor:pointer;">حفظ</button>
+      </div>
       <div id="sj-debate-files-bar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"></div>
-      <div id="sj-debate-log" style="max-height:280px;overflow:auto;display:flex;flex-direction:column;gap:8px;"></div>
+      <div id="sj-debate-log" style="max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:8px;"></div>
     `;
 
     const composer = findComposer();
@@ -206,6 +245,24 @@
       log.style.display = log.style.display === "none" ? "flex" : "none";
     });
 
+    document.getElementById("sj-key-debate-btn").addEventListener("click", () => {
+      const box = document.getElementById("sj-debate-key-box");
+      if (!box) return;
+      const open = box.style.display === "flex";
+      box.style.display = open ? "none" : "flex";
+      document.getElementById("sj-or-key-input").value = getOpenRouterKey();
+      document.getElementById("sj-or-model-input").value = getOpenRouterModel();
+    });
+
+    document.getElementById("sj-or-save-btn").addEventListener("click", () => {
+      const k = document.getElementById("sj-or-key-input").value;
+      const m = document.getElementById("sj-or-model-input").value;
+      setOpenRouterKey(k);
+      setOpenRouterModel(m);
+      document.getElementById("sj-debate-key-box").style.display = "none";
+      renderLog();
+    });
+
     return panel;
   }
 
@@ -217,7 +274,8 @@
     const names = Object.keys(filesMap);
 
     if (!names.length) {
-      bar.innerHTML = `<span style="color:#64748b;font-size:12px;">لا توجد ملفات في الذاكرة (يمكنك البدء مباشرة أو إرفاق ملفات).</span>`;
+      const keyStatus = getOpenRouterKey() ? "OpenRouter جاهز" : "أدخل مفتاح OpenRouter للردود الحية";
+      bar.innerHTML = `<span style="color:#64748b;font-size:12px;">${keyStatus} — لا توجد ملفات محمّلة في الذاكرة.</span>`;
       return;
     }
 
@@ -247,21 +305,27 @@
     if (!log) return;
 
     if (!state.history.length) {
-      log.innerHTML = `<div style="color:#64748b;">اضغط «بدء الحوار» لإدارة نقاش متسلسل بين المبرمج والناقد والقاضي.</div>`;
+      log.innerHTML = `<div style="color:#64748b;">اكتب سؤالك في المربع بالأسفل ثم اضغط «بدء الحوار» (تأكد من إضافة مفتاح OpenRouter عبر «إعداد المفتاح»).</div>`;
       return;
     }
 
     log.innerHTML = state.history
       .map((entry) => {
-        const badgeColor =
-          entry.agentId === "judge" ? "#0f766e" : entry.agentId === "critic" ? "#b45309" : "#1d4ed8";
+        const badgeColor = entry.error
+          ? "#b91c1c"
+          : entry.agentId === "judge"
+          ? "#0f766e"
+          : entry.agentId === "critic"
+          ? "#b45309"
+          : "#1d4ed8";
+
         return `
-          <div style="padding:8px 10px;border-radius:10px;background:#fff;border:1px solid #e2e8f0;">
+          <div style="padding:8px 10px;border-radius:10px;background:#fff;border:1px solid ${entry.error ? "#fecaca" : "#e2e8f0"};">
             <div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:12px;">
               <strong style="color:${badgeColor};">${entry.agentName} — ${entry.role}</strong>
               <span style="color:#64748b;">الجولة ${entry.round}</span>
             </div>
-            <div style="white-space:pre-wrap;line-height:1.5;">${entry.text}</div>
+            <div style="white-space:pre-wrap;line-height:1.55;">${entry.text}</div>
           </div>
         `;
       })
@@ -272,6 +336,23 @@
 
   async function runDebate() {
     if (state.running) return;
+    const ctx = buildContextSummary();
+
+    if (!ctx.userPrompt) {
+      state.history = [
+        {
+          round: 1,
+          agentId: "judge",
+          agentName: "النظام",
+          role: "تنبيه",
+          error: true,
+          text: "اكتب سؤالك أولاً في مربع الرسائل ثم اضغط «بدء الحوار»."
+        }
+      ];
+      renderLog();
+      return;
+    }
+
     state.running = true;
     state.history = [];
     renderFileChips();
@@ -283,7 +364,6 @@
       btn.textContent = "جاري الحوار...";
     }
 
-    const ctx = buildContextSummary();
     let previousRoundText = "";
 
     try {
@@ -292,42 +372,61 @@
         const roundChunks = [];
 
         for (const agent of speakers) {
-          const sysPrompt = `أنت ${agent.name} بدور ${agent.role} في Smart Judge. كن مختصراً وعملياً.`;
-          const userMsg = `المهمة: ${ctx.userPrompt}\nSupabase: ${ctx.supaInfo}\nالملفات:\n${ctx.fileSummaries.join("\n")}\nالجولة السابقة:\n${previousRoundText || "لا يوجد"}`;
+          const contextBlock = ctx.isCodeAuditRequest && ctx.fileSummaries.length
+            ? `\nملفات المشروع:\n${ctx.fileSummaries.join("\n")}`
+            : "";
 
-          const extReply = await tryExternalProviderCall(agent, sysPrompt, userMsg);
-          const reply = extReply || buildLocalAgentReply(agent, round, ctx, previousRoundText);
+          const sysPrompt = `أنت ${agent.name} بدور ${agent.role} باللغة العربية. أجب مباشرة عن سؤال المستخدم دون افتراض مشاكل غير مذكورة.`;
+          const userMsg =
+            round === 1
+              ? `سؤال المستخدم: ${ctx.userPrompt}${contextBlock}`
+              : `سؤال المستخدم: ${ctx.userPrompt}\nآراء الجولة السابقة:\n${previousRoundText}\nانقد أو طوّر الأفكار السابقة بإيجاز.`;
 
-          const item = {
+          const result = await tryExternalHooks(agent, sysPrompt, userMsg);
+
+          if (!result.ok) {
+            state.history.push({
+              round,
+              agentId: agent.id,
+              agentName: agent.name,
+              role: "خطأ اتصال",
+              error: true,
+              text: result.error
+            });
+            renderLog();
+            return;
+          }
+
+          state.history.push({
             round,
             agentId: agent.id,
             agentName: agent.name,
             role: agent.role,
-            text: reply
-          };
-          state.history.push(item);
-          roundChunks.push(`${agent.name}: ${reply}`);
+            text: result.text
+          });
+          roundChunks.push(`${agent.name}: ${result.text}`);
           renderLog();
         }
 
-        previousRoundText = roundChunks.join("\n");
+        previousRoundText = roundChunks.join("\n\n");
       }
 
       const judge = state.agents[2];
-      const finalText =
-        (await tryExternalProviderCall(
-          judge,
-          "أنت القاضي النهائي في Smart Judge. أصدر قراراً موجزاً من 3 نقاط.",
-          previousRoundText
-        )) || buildLocalAgentReply(judge, 3, ctx, previousRoundText);
+      const finalResult = await tryExternalHooks(
+        judge,
+        "أنت القاضي النهائي. لخّص أفضل إجابة عملية ومباشرة لسؤال المستخدم في نقاط واضحة.",
+        `السؤال: ${ctx.userPrompt}\n\nملخص النقاش:\n${previousRoundText}`
+      );
 
-      state.history.push({
-        round: 3,
-        agentId: judge.id,
-        agentName: judge.name,
-        role: "القرار النهائي",
-        text: finalText
-      });
+      if (finalResult.ok) {
+        state.history.push({
+          round: 3,
+          agentId: judge.id,
+          agentName: judge.name,
+          role: "القرار النهائي",
+          text: finalResult.text
+        });
+      }
 
       safeSaveHistory(state.history);
       window.SJ_LAST_DEBATE = state.history;
@@ -362,6 +461,8 @@
 
   window.SmartJudgeDebate = {
     run: runDebate,
+    setKey: setOpenRouterKey,
+    setModel: setOpenRouterModel,
     getHistory: () => state.history.slice(),
     refreshFiles: renderFileChips
   };
