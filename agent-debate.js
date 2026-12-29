@@ -10,24 +10,42 @@
     "google/gemini-2.0-flash-exp:free"
   ];
 
+  const ROUTE_META = {
+    code: {
+      label: "مسار: كود ومنطق",
+      badgeBg: "#dbeafe",
+      badgeColor: "#1d4ed8"
+    },
+    strategy: {
+      label: "مسار: منتجات واستراتيجية",
+      badgeBg: "#fef3c7",
+      badgeColor: "#b45309"
+    },
+    factual: {
+      label: "مسار: تحقق حقائق وقرارات",
+      badgeBg: "#ccfbf1",
+      badgeColor: "#0f766e"
+    }
+  };
+
   const AGENTS = [
     {
       id: "qwen",
       round: 1,
       name: "Qwen Coder",
-      role: "معماري ومصمم حلول",
+      role: "صائغ الحلول",
       model: "qwen/qwen-2.5-coder-32b-instruct:free",
-      maxTokens: 420,
-      temperature: 0.65
+      maxTokens: 450,
+      temperature: 0.55
     },
     {
       id: "deepseek",
       round: 2,
       name: "DeepSeek",
-      role: "ناقد ومفكّر في المخاطر",
+      role: "مدقق الثغرات",
       model: "deepseek/deepseek-chat-v3-0324:free",
-      maxTokens: 420,
-      temperature: 0.5
+      maxTokens: 450,
+      temperature: 0.4
     },
     {
       id: "gemini",
@@ -35,16 +53,17 @@
       name: "Gemini / Judge",
       role: "حكم نهائي",
       model: "google/gemini-2.0-flash-exp:free",
-      maxTokens: 380,
-      temperature: 0.35
+      maxTokens: 420,
+      temperature: 0.3
     }
   ];
 
   const state = {
     running: false,
     lastQuestion: "",
-    verdict: null, // { text, error, modelUsed, fromFallback, elapsedMs }
-    deliberation: [], // محفوظة للكواليس فقط
+    route: "factual",
+    verdict: null,
+    deliberation: [],
     showAudit: false,
     modalOpen: false
   };
@@ -99,14 +118,110 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
+  function classifyQuestion(question) {
+    const q = String(question || "").toLowerCase();
+
+    const codeSignals = [
+      "كود", "برمج", "خطأ", "bug", "error", "api", "sql", "supabase", "github",
+      "javascript", "typescript", "python", "html", "css", "react", "node",
+      "دالة", "معمارية", "أداء", "أمن", "اختبار", "نشر", "deploy", "timeout"
+    ];
+    const strategySignals = [
+      "فكرة", "تطبيق", "مشروع", "ربح", "تسويق", "سوق", "منافس", "تسعير",
+      "mvp", "خطة", "نمو", "مستخدم", "استراتيجية", "اقتراح", "مقارنة"
+    ];
+    const factualSignals = [
+      "قانون", "نظام", "ترخيص", "ضريبة", "سعر", "تكلفة", "تاريخ", "متى",
+      "أين", "هل يجوز", "حكم", "دواء", "جرعة", "طبي", "رسمي", "إحصاء"
+    ];
+
+    let codeScore = 0;
+    let strategyScore = 0;
+    let factualScore = 0;
+
+    for (const k of codeSignals) if (q.includes(k)) codeScore++;
+    for (const k of strategySignals) if (q.includes(k)) strategyScore++;
+    for (const k of factualSignals) if (q.includes(k)) factualScore++;
+
+    if (codeScore > strategyScore && codeScore >= factualScore) return "code";
+    if (strategyScore > codeScore && strategyScore >= factualScore) return "strategy";
+    if (factualScore > 0) return "factual";
+    return strategyScore > 0 ? "strategy" : "factual";
+  }
+
+  function getPromptsForRoute(route, round, question, draftText, critiqueText) {
+    if (route === "code") {
+      if (round === 1) {
+        return {
+          system:
+            "أنت مهندس برمجيات صارم. قدّم حلاً تقنياً مباشراً، مع ذكر الحالات الحدية، الأمان، وأي افتراضات عن الملفات أو المكتبات دون اختراع واجهات غير مؤكدة.",
+          user: question
+        };
+      }
+      if (round === 2) {
+        return {
+          system:
+            "أنت مدقق كود وأمن. ابحث عن أخطاء التنفيذ، سباقات التزامن، تسريب البيانات، والافتراضات غير المثبتة في الحل المقترح، واذكر التصحيح العملي.",
+          user: `السؤال:\n${question}\n\nالحل المقترح:\n${draftText}`
+        };
+      }
+      return {
+        system:
+          "أنت الحكم التقني النهائي. لا تذكر أسماء الوكلاء. قدّم الجواب الأصوب والمنظّم: (1) الحل المباشر (2) المخاطر/الحالات الحدية (3) ما يلزم التحقق منه فعلياً أو المعلومة الناقصة إن وُجدت.",
+        user: `السؤال:\n${question}\n\nالحل:\n${draftText}\n\nالتدقيق:\n${critiqueText}`
+      };
+    }
+
+    if (route === "strategy") {
+      if (round === 1) {
+        return {
+          system:
+            "أنت مصمم منتجات واستراتيجية. قدّم خيارات ملموسة ومرتبطة بالسؤال، مع الفئة المستهدفة، آلية الدخل، وأبسط اختبار تحقق أولي دون حشو.",
+          user: question
+        };
+      }
+      if (round === 2) {
+        return {
+          system:
+            "أنت ناقد سوق ومخاطر. هاجم نقاط الضعف الواقعية: صعوبة الاستحواذ، تكلفة التشغيل، غياب التمايز، أو غموض النطاق، واقترح تعديلاً قابلاً للتطبيق.",
+          user: `السؤال:\n${question}\n\nالطرح:\n${draftText}`
+        };
+      }
+      return {
+        system:
+          "أنت الحكم الاستراتيجي النهائي. لا تذكر أسماء الوكلاء. قدّم الجواب الأصوب: القرار الأفضل، خطوة التحقق الأولى، ثم سطر واحد يحدد المعلومة الناقصة التي ترفع الدقة.",
+        user: `السؤال:\n${question}\n\nالطرح:\n${draftText}\n\nالنقد:\n${critiqueText}`
+      };
+    }
+
+    // مسار factual
+    if (round === 1) {
+      return {
+        system:
+          "أنت باحث ومنظّم معرفة دقيق. أجب عن السؤال بوضوح، وافصل بين ما هو معروف ومستقر وبين ما يعتمد على سياق محلي أو تحديث زمني.",
+        user: question
+      };
+    }
+    if (round === 2) {
+      return {
+        system:
+          "أنت مدقق صدق معرفي. كشف أي تعميم مفرط، أو خلط بين افتراض وحقيقة، أو ادعاء يحتاج مصدراً رسمياً أو تاريخاً محدداً.",
+        user: `السؤال:\n${question}\n\nالمسودة:\n${draftText}`
+      };
+    }
+    return {
+      system:
+        "أنت الحكم النهائي. لا تذكر أسماء الوكلاء. قدّم الجواب الأصوب مع أقسام واضحة مختصرة: المؤكد، الافتراضات/القيود، وما يتطلب تحققاً خارجياً أو معطيات ناقصة.",
+      user: `السؤال:\n${question}\n\nالمسودة:\n${draftText}\n\nالتدقيق:\n${critiqueText}`
+    };
+  }
+
   function extractTextFromResponse(data) {
     const choice = data?.choices?.[0];
     if (!choice) return "";
 
     const msg = choice.message || {};
-    if (typeof msg.content === "string" && msg.content.trim()) {
-      return msg.content.trim();
-    }
+    if (typeof msg.content === "string" && msg.content.trim()) return msg.content.trim();
     if (Array.isArray(msg.content)) {
       const joined = msg.content
         .map((part) => (typeof part === "string" ? part : part?.text || ""))
@@ -114,12 +229,8 @@
         .trim();
       if (joined) return joined;
     }
-    if (typeof msg.reasoning === "string" && msg.reasoning.trim()) {
-      return msg.reasoning.trim();
-    }
-    if (typeof choice.text === "string" && choice.text.trim()) {
-      return choice.text.trim();
-    }
+    if (typeof msg.reasoning === "string" && msg.reasoning.trim()) return msg.reasoning.trim();
+    if (typeof choice.text === "string" && choice.text.trim()) return choice.text.trim();
     return "";
   }
 
@@ -140,7 +251,7 @@
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
           "HTTP-Referer": window.location.origin || "https://github.com",
-          "X-Title": "Smart Judge Verdict"
+          "X-Title": "Smart Judge Adaptive Verdict"
         },
         body: JSON.stringify({
           model: selectedModel,
@@ -148,8 +259,8 @@
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt }
           ],
-          temperature: agent.temperature ?? 0.5,
-          max_tokens: agent.maxTokens ?? 380
+          temperature: agent.temperature ?? 0.45,
+          max_tokens: agent.maxTokens ?? 420
         }),
         signal: controller ? controller.signal : undefined
       });
@@ -161,9 +272,7 @@
 
       const data = await res.json();
       const text = extractTextFromResponse(data);
-      if (!text) {
-        return { ok: false, text: `رد فارغ من ${agent.name} (${selectedModel}).` };
-      }
+      if (!text) return { ok: false, text: `رد فارغ من ${agent.name} (${selectedModel}).` };
       return { ok: true, text, modelUsed: selectedModel };
     } catch (err) {
       const reason = err?.name === "AbortError" ? "انتهت مهلة الاتصال" : (err?.message || "تعذّر الاتصال");
@@ -188,28 +297,6 @@
     return lastResult;
   }
 
-  function getPromptsForRound(round, question, draftText, critiqueText) {
-    if (round === 1) {
-      return {
-        system:
-          "أنت مصمم حلول ومعماري. صِغ أفضل إجابة عملية ومباشرة لسؤال المستخدم في نقاط مركّزة دون مقدمات إنشائية.",
-        user: question
-      };
-    }
-    if (round === 2) {
-      return {
-        system:
-          "أنت مدقق صارم. ابحث عن المغالطات والثغرات والعموميات في المسودة، واذكر كيف تُصحَّح فوراً بإيجاز.",
-        user: `السؤال: ${question}\nالمسودة:\n${draftText}`
-      };
-    }
-    return {
-      system:
-        "أنت الحَكَم النهائي. لا تستعرض الآراء ولا تذكر أسماء الوكلاء. قدّم الجواب الأصوب والأكثر دقة وتنفيذية مباشرة للمستخدم، مع تصحيح أي ضعف ظهر في التدقيق.",
-      user: `السؤال: ${question}\n\nالمسودة:\n${draftText}\n\nالتدقيق:\n${critiqueText}`
-    };
-  }
-
   function setStatus(txt) {
     const el = document.getElementById("sj-council-status");
     if (el) el.textContent = txt;
@@ -221,7 +308,7 @@
     const fab = document.createElement("button");
     fab.id = "sj-council-fab";
     fab.type = "button";
-    fab.textContent = "⚖️ الحسم الذكي";
+    fab.textContent = "⚖️ الحسم التكيّفي";
     fab.style.cssText = [
       "position:fixed",
       "left:14px",
@@ -256,8 +343,8 @@
     modal.innerHTML = `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;background:#fff;border-bottom:1px solid #cbd5e1;">
         <div>
-          <div style="font-weight:800;font-size:15px;">الجواب الأصوب — حسم صامت</div>
-          <div id="sj-council-status" style="font-size:11.5px;color:#64748b;">اكتب سؤالك ليُدقّق في الخلفية ويُحسم</div>
+          <div style="font-weight:800;font-size:15px;">الجواب الأصوب — حسم تكيّفي</div>
+          <div id="sj-council-status" style="font-size:11.5px;color:#64748b;">يصنّف السؤال تلقائياً ويدقق بصمت</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           <button id="sj-council-key-btn" type="button" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;cursor:pointer;font-size:12px;">🔑 المفتاح</button>
@@ -275,7 +362,7 @@
       <div id="sj-council-feed" style="flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;"></div>
 
       <div style="padding:10px 14px;background:#fff;border-top:1px solid #cbd5e1;display:flex;gap:8px;align-items:flex-end;">
-        <textarea id="sj-council-input" rows="2" placeholder="اطرح سؤالك ليُحسم..." style="flex:1;padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px;font-family:inherit;font-size:14px;resize:none;"></textarea>
+        <textarea id="sj-council-input" rows="2" placeholder="اطرح أي سؤال (كود، منتج، قرار، حقيقة)..." style="flex:1;padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px;font-family:inherit;font-size:14px;resize:none;"></textarea>
         <button id="sj-council-send-btn" type="button" style="padding:11px 16px;border:0;border-radius:12px;background:#0f766e;color:#fff;font-weight:700;cursor:pointer;white-space:nowrap;">حسم السؤال</button>
       </div>
     `;
@@ -320,11 +407,11 @@
       setStatus("تم المسح.");
     });
 
-    document.getElementById("sj-council-send-btn").addEventListener("click", () => runSilentVerdict());
+    document.getElementById("sj-council-send-btn").addEventListener("click", () => runAdaptiveVerdict());
     document.getElementById("sj-council-input").addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
-        runSilentVerdict();
+        runAdaptiveVerdict();
       }
     });
 
@@ -336,9 +423,11 @@
     if (!feed) return;
 
     if (state.running) {
+      const meta = ROUTE_META[state.route] || ROUTE_META.factual;
       feed.innerHTML = `
         <div style="padding:16px;border-radius:14px;background:#fff;border:1px solid #cbd5e1;font-size:13.5px;line-height:1.7;">
-          <div style="font-weight:700;color:#0f766e;margin-bottom:4px;">جاري التحقق والحسم في الخلفية…</div>
+          <span style="display:inline-block;padding:2px 9px;border-radius:999px;background:${meta.badgeBg};color:${meta.badgeColor};font-size:11.5px;font-weight:700;margin-bottom:6px;">${escapeHtml(meta.label)}</span>
+          <div style="font-weight:700;color:#0f172a;margin-bottom:4px;">جاري التحقق والحسم في الخلفية…</div>
           <div style="color:#64748b;font-size:12.5px;">السؤال: ${escapeHtml(state.lastQuestion)}</div>
         </div>
       `;
@@ -348,20 +437,19 @@
     if (!state.verdict) {
       feed.innerHTML = `
         <div style="padding:14px;border-radius:14px;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:13.5px;line-height:1.65;">
-          تُدار المداولة والنقد بصمت في الخلفية، ولا يظهر لك إلا <strong>الجواب الأصوب</strong>.
+          يختار النظام مسار التحقق تلقائياً (كود، استراتيجية، أو حقائق)، ثم يقدّم <strong>الجواب الأصوب</strong> مع فصل المؤكد عن النواقص.
         </div>
       `;
       return;
     }
 
     const v = state.verdict;
-    const meta = [
+    const meta = ROUTE_META[state.route] || ROUTE_META.factual;
+    const infoParts = [
       v.modelUsed ? `المصدر: ${v.modelUsed}` : "",
       v.elapsedMs ? `${(v.elapsedMs / 1000).toFixed(1)} ث` : "",
-      v.fromFallback ? "بديل مختصر (تعذر إتمام المداولة الكاملة)" : ""
-    ]
-      .filter(Boolean)
-      .join(" · ");
+      v.fromFallback ? "بديل أولي (تعذر إتمام الحسم النهائي)" : ""
+    ].filter(Boolean);
 
     const auditHtml =
       state.showAudit && state.deliberation.length
@@ -388,8 +476,11 @@
 
       <div style="padding:14px;border-radius:14px;background:#fff;border:1.5px solid ${v.error ? "#fca5a5" : "#99f6e4"};font-size:14px;line-height:1.7;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-          <strong style="color:${v.error ? "#b91c1c" : "#0f766e"};">الجواب الأصوب</strong>
-          <span style="font-size:11.5px;color:#64748b;">${escapeHtml(meta)}</span>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="color:${v.error ? "#b91c1c" : "#0f766e"};">الجواب الأصوب</strong>
+            <span style="padding:2px 9px;border-radius:999px;background:${meta.badgeBg};color:${meta.badgeColor};font-size:11.5px;font-weight:700;">${escapeHtml(meta.label)}</span>
+          </div>
+          <span style="font-size:11.5px;color:#64748b;">${escapeHtml(infoParts.join(" · "))}</span>
         </div>
         <div style="white-space:pre-wrap;">${formatText(v.text)}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
@@ -407,14 +498,12 @@
     `;
 
     document.getElementById("sj-copy-verdict-btn")?.addEventListener("click", () => {
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(v.text).catch(() => {});
-      }
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(v.text).catch(() => {});
       setStatus("تم نسخ الجواب.");
     });
 
     document.getElementById("sj-retry-verdict-btn")?.addEventListener("click", () => {
-      runSilentVerdict(state.lastQuestion);
+      runAdaptiveVerdict(state.lastQuestion);
     });
 
     document.getElementById("sj-toggle-audit-btn")?.addEventListener("click", () => {
@@ -423,7 +512,7 @@
     });
   }
 
-  async function runSilentVerdict(overrideQuestion = null) {
+  async function runAdaptiveVerdict(overrideQuestion = null) {
     if (state.running) return;
     const input = document.getElementById("sj-council-input");
     const question = (overrideQuestion ?? input?.value ?? "").trim();
@@ -434,6 +523,7 @@
 
     if (!overrideQuestion && input) input.value = "";
     state.lastQuestion = question;
+    state.route = classifyQuestion(question);
     state.running = true;
     state.verdict = null;
     state.deliberation = [];
@@ -452,39 +542,31 @@
     try {
       if (!getApiKey()) {
         state.verdict = {
-          text: "أدخل مفتاح OpenRouter أولاً من زر «🔑 المفتاح» ليتمكن المجلس من التحقق والحسم.",
+          text: "أدخل مفتاح OpenRouter أولاً من زر «🔑 المفتاح» ليتمكن النظام من التحقق والحسم.",
           error: true
         };
         setStatus("المفتاح غير مضبوط.");
         return;
       }
 
-      setStatus("صياغة المسودة في الخلفية…");
-      const p1 = getPromptsForRound(1, question, "", "");
+      setStatus("المرحلة 1/3: صياغة الحل في الخلفية…");
+      const p1 = getPromptsForRoute(state.route, 1, question, "", "");
       const r1 = await askAgentSmart(qwen, p1.system, p1.user);
-      state.deliberation.push({
-        label: "مسودة أولية",
-        ok: r1.ok,
-        text: r1.text
-      });
+      state.deliberation.push({ label: "صياغة أولية", ok: r1.ok, text: r1.text });
 
       await sleep(700);
 
-      setStatus("تدقيق الثغرات في الخلفية…");
+      setStatus("المرحلة 2/3: تدقيق الثغرات والافتراضات…");
       const draftForCritique = r1.ok ? r1.text : `(تعذّر الوصول للمسودة: ${r1.text})`;
-      const p2 = getPromptsForRound(2, question, draftForCritique, "");
+      const p2 = getPromptsForRoute(state.route, 2, question, draftForCritique, "");
       const r2 = await askAgentSmart(deepseek, p2.system, p2.user);
-      state.deliberation.push({
-        label: "تدقيق وملاحظات",
-        ok: r2.ok,
-        text: r2.text
-      });
+      state.deliberation.push({ label: "تدقيق وملاحظات", ok: r2.ok, text: r2.text });
 
       await sleep(700);
 
-      setStatus("إصدار الجواب الأصوب…");
+      setStatus("المرحلة 3/3: إصدار الجواب الأصوب…");
       const critiqueForJudge = r2.ok ? r2.text : `(تعذّر الوصول للتدقيق: ${r2.text})`;
-      const p3 = getPromptsForRound(3, question, draftForCritique, critiqueForJudge);
+      const p3 = getPromptsForRoute(state.route, 3, question, draftForCritique, critiqueForJudge);
       const r3 = await askAgentSmart(gemini, p3.system, p3.user);
 
       const elapsedMs = Date.now() - startedAt;
@@ -499,7 +581,6 @@
         };
         setStatus("تم الحسم.");
       } else if (r1.ok) {
-        // إذا تعذّر الحَكَم الأخير فقط، نعرض المسودة المُجمّعة بوضوح بدل تصفير النتيجة
         state.verdict = {
           text: r1.text,
           error: false,
