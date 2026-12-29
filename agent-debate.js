@@ -6,37 +6,41 @@
   const AGENTS = [
     {
       id: "qwen",
+      round: 1,
       name: "Qwen Coder",
       role: "معماري ومصمم حلول",
       color: "#1d4ed8",
       model: "qwen/qwen-2.5-coder-32b-instruct:free",
-      maxTokens: 240,
-      temperature: 0.7
+      maxTokens: 190,
+      temperature: 0.65
     },
     {
       id: "deepseek",
+      round: 2,
       name: "DeepSeek",
       role: "ناقد ومفكّر في المخاطر",
       color: "#b45309",
       model: "deepseek/deepseek-chat-v3-0324:free",
-      maxTokens: 240,
-      temperature: 0.55
+      maxTokens: 190,
+      temperature: 0.5
     },
     {
       id: "gemini",
+      round: 3,
       name: "Gemini / Judge",
       role: "قاضٍ وموحّد للقرار",
       color: "#0f766e",
       model: "google/gemini-2.0-flash-exp:free",
-      maxTokens: 190,
-      temperature: 0.4
+      maxTokens: 160,
+      temperature: 0.35
     }
   ];
 
   const state = {
     running: false,
     messages: [],
-    modalOpen: false
+    modalOpen: false,
+    lastQuestion: ""
   };
 
   function loadPref(key, fallback) {
@@ -89,7 +93,7 @@
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
-  async function askAgent(agent, systemPrompt, userPrompt, timeoutMs = 35000) {
+  async function askAgent(agent, systemPrompt, userPrompt, timeoutMs = 24000, modelOverride = null) {
     const apiKey = getApiKey();
     if (!apiKey) {
       return { ok: false, text: "أدخل مفتاح OpenRouter أولاً من زر «المفتاح» داخل النافذة." };
@@ -108,20 +112,20 @@
           "X-Title": "Smart Judge Council"
         },
         body: JSON.stringify({
-          model: getModel() || agent.model,
+          model: modelOverride || getModel() || agent.model,
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt }
           ],
-          temperature: agent.temperature ?? 0.6,
-          max_tokens: agent.maxTokens ?? 240
+          temperature: agent.temperature ?? 0.55,
+          max_tokens: agent.maxTokens ?? 190
         }),
         signal: controller ? controller.signal : undefined
       });
 
       if (!res.ok) {
         const errBody = await res.text().catch(() => "");
-        return { ok: false, text: `فشل ${agent.name} (${res.status}): ${errBody.slice(0, 140)}` };
+        return { ok: false, text: `فشل ${agent.name} (${res.status}): ${errBody.slice(0, 120)}` };
       }
 
       const data = await res.json();
@@ -138,17 +142,74 @@
     }
   }
 
-  async function askAgentWithRetry(agent, systemPrompt, userPrompt, retries = 2) {
-    let lastError = "";
-    for (let attempt = 0; attempt <= retries; attempt++) {
-      const res = await askAgent(agent, systemPrompt, userPrompt);
-      if (res.ok) return res;
-      lastError = res.text;
-      if (attempt < retries) {
-        await sleep(1500 * (attempt + 1));
-      }
+  async function askAgentSmart(agent, systemPrompt, userPrompt) {
+    const primary = await askAgent(agent, systemPrompt, userPrompt, 24000);
+    if (primary.ok) return primary;
+
+    await sleep(900);
+    const fallback = await askAgent(agent, systemPrompt, userPrompt, 24000, "openrouter/free");
+    if (fallback.ok) return fallback;
+
+    return primary;
+  }
+
+  function buildQuickFallback(agent, reason) {
+    if (agent.id === "qwen") {
+      return [
+        "1. حاسبة اشتراكات وفواتير العائلة (تنبيهات استحقاق + تصدير PDF) — اشتراك شهري بسيط.",
+        "2. منصة حجز صيانة منزلية سريعة (سباكة/كهرباء حسب الحي) — عمولة على الطلب.",
+        "3. مساعد قوائم تسوّق ومقارنة أسعار محلية — إعلانات محلية أو خطة Pro.",
+        `(ملاحظة: أفكار أولية بسبب ${reason || "مهلة شبكة"})`
+      ].join("\n");
     }
-    return { ok: false, text: lastError };
+    if (agent.id === "gemini") {
+      return [
+        "السطر 1: الفكرة الفائزة هي أداة متابعة اشتراكات/فواتير مع تنبيهات واستخدام مجاني محدود.",
+        "السطر 2: انشر صفحة هبوط + نموذج تسجيل مسبق اليوم واختبر اهتمام 10 مستخدمين.",
+        "السطر 3: هل تستهدف السوق المحلي أم الأسواق الناطقة بالإنجليزية؟",
+        `(تنبيه: ${reason || "مهلة شبكة"})`
+      ].join("\n");
+    }
+    return `تعذّر وصول رد مباشر في هذه الجولة (${reason || "مهلة شبكة"}).`;
+  }
+
+  function getPromptsForRound(round, question, coderText, criticText) {
+    if (round === 1) {
+      return {
+        system:
+          "أنت معماري منتجات مباشر. أجب عن سؤال المستخدم بـ 3 أفكار ملموسة فقط، كل فكرة في سطرين: (اسم الفكرة - الفئة المستهدفة - مصدر الدخل). ممنوع المقدمات الطويلة.",
+        user: question
+      };
+    }
+    if (round === 2) {
+      return {
+        system:
+          "أنت ناقد عملي حاد. اختر فكرة واحدة فقط من رد Qwen Coder، واذكر: 1) أضعف نقطة فيها 2) كيف تعالجها خلال أسبوع. حد أقصى 5 أسطر بالعربية.",
+        user: `السؤال: ${question}\nرد Qwen Coder:\n${coderText}`
+      };
+    }
+    return {
+      system:
+        "أنت القاضي النهائي. أخرج قراراً من 3 أسطر فقط بالضبط: السطر 1: الفكرة الفائزة. السطر 2: أول خطوة تنفيذ اليوم. السطر 3: سؤال توضيحي واحد فقط.",
+      user: `السؤال: ${question}\n\nالمعماري:\n${coderText}\n\nالناقد:\n${criticText}`
+    };
+  }
+
+  function findFirstFailedRound() {
+    const failed = state.messages.find((m) => m.type === "agent" && m.error && m.round);
+    return failed ? failed.round : null;
+  }
+
+  function updateRetryButton() {
+    const btn = document.getElementById("sj-council-retry-btn");
+    if (!btn) return;
+    const failedRound = findFirstFailedRound();
+    if (failedRound && !state.running) {
+      btn.style.display = "inline-block";
+      btn.textContent = `↻ إعادة الجولة ${failedRound}`;
+    } else {
+      btn.style.display = "none";
+    }
   }
 
   function createUI() {
@@ -195,7 +256,8 @@
           <div style="font-weight:800;font-size:15px;">مجلس الوكلاء — حوار مباشر</div>
           <div id="sj-council-status" style="font-size:11.5px;color:#64748b;">جاهز لاستقبال سؤالك</div>
         </div>
-        <div style="display:flex;gap:6px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="sj-council-retry-btn" type="button" style="display:none;padding:7px 10px;border:0;border-radius:10px;background:#b45309;color:#fff;cursor:pointer;font-size:12px;font-weight:700;">↻ إعادة الجولة</button>
           <button id="sj-council-key-btn" type="button" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;cursor:pointer;font-size:12px;">🔑 المفتاح</button>
           <button id="sj-council-clear-btn" type="button" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;cursor:pointer;font-size:12px;">مسح</button>
           <button id="sj-council-close-btn" type="button" style="padding:7px 12px;border:0;border-radius:10px;background:#0f172a;color:#fff;cursor:pointer;font-size:12px;">✕</button>
@@ -224,6 +286,7 @@
     const openModal = () => {
       state.modalOpen = true;
       modal.style.display = "flex";
+      updateRetryButton();
       setTimeout(() => document.getElementById("sj-council-input")?.focus(), 50);
     };
     const closeModal = () => {
@@ -252,11 +315,17 @@
     document.getElementById("sj-council-clear-btn").addEventListener("click", () => {
       if (state.running) return;
       state.messages = [];
+      state.lastQuestion = "";
       renderFeed();
       setStatus("تم مسح سجل الحوار.");
     });
 
-    document.getElementById("sj-council-send-btn").addEventListener("click", startCouncilDebate);
+    document.getElementById("sj-council-retry-btn").addEventListener("click", () => {
+      const failedRound = findFirstFailedRound();
+      if (failedRound) executeRounds(failedRound);
+    });
+
+    document.getElementById("sj-council-send-btn").addEventListener("click", () => startCouncilDebate());
     document.getElementById("sj-council-input").addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.shiftKey) {
         e.preventDefault();
@@ -276,6 +345,7 @@
 
     if (!state.messages.length) {
       feed.innerHTML = `<div style="padding:12px;border-radius:12px;background:#fff;border:1px solid #e2e8f0;color:#475569;font-size:13px;">اكتب سؤالاً محدداً بالأسفل واضغط <strong>إرسال للحوار</strong>.</div>`;
+      updateRetryButton();
       return;
     }
 
@@ -302,6 +372,69 @@
       .join("");
 
     feed.scrollTop = feed.scrollHeight;
+    updateRetryButton();
+  }
+
+  function upsertAgentMessage(entry) {
+    const idx = state.messages.findIndex((m) => m.type === "agent" && m.round === entry.round);
+    if (idx >= 0) state.messages[idx] = entry;
+    else state.messages.push(entry);
+  }
+
+  async function executeRounds(startRound = 1) {
+    if (state.running || !state.lastQuestion) return;
+    state.running = true;
+
+    const sendBtn = document.getElementById("sj-council-send-btn");
+    const retryBtn = document.getElementById("sj-council-retry-btn");
+    if (sendBtn) {
+      sendBtn.disabled = true;
+      sendBtn.textContent = "يتحاورون...";
+    }
+    if (retryBtn) retryBtn.style.display = "none";
+
+    let coderText = state.messages.find((m) => m.round === 1)?.text || "";
+    let criticText = state.messages.find((m) => m.round === 2)?.text || "";
+
+    try {
+      for (const agent of AGENTS) {
+        if (agent.round < startRound) continue;
+
+        setStatus(`الجولة ${agent.round}/3: ${agent.name} يعمل...`);
+        const prompts = getPromptsForRound(agent.round, state.lastQuestion, coderText, criticText);
+        const res = await askAgentSmart(agent, prompts.system, prompts.user);
+
+        const isFallback = !res.ok;
+        const text = res.ok ? res.text : buildQuickFallback(agent, res.text);
+
+        upsertAgentMessage({
+          type: "agent",
+          round: agent.round,
+          agentName: agent.name,
+          role: agent.role,
+          color: agent.color,
+          text,
+          error: isFallback
+        });
+        renderFeed();
+
+        if (agent.round === 1) coderText = text;
+        if (agent.round === 2) criticText = text;
+
+        if (!res.ok && !getApiKey()) return;
+        if (agent.round < 3) await sleep(900);
+      }
+
+      const hasErrors = state.messages.some((m) => m.type === "agent" && m.error);
+      setStatus(hasErrors ? "اكتمل الحوار مع تنبيه — يمكنك إعادة الجولة الفاشلة." : "اكتمل الحوار.");
+    } finally {
+      state.running = false;
+      if (sendBtn) {
+        sendBtn.disabled = false;
+        sendBtn.textContent = "إرسال للحوار";
+      }
+      updateRetryButton();
+    }
   }
 
   async function startCouncilDebate() {
@@ -313,90 +446,12 @@
       return;
     }
 
-    state.running = true;
-    const sendBtn = document.getElementById("sj-council-send-btn");
-    if (sendBtn) {
-      sendBtn.disabled = true;
-      sendBtn.textContent = "يتحاورون...";
-    }
-
     if (input) input.value = "";
-    state.messages.push({ type: "question", text: question });
+    state.lastQuestion = question;
+    state.messages = [{ type: "question", text: question }];
     renderFeed();
 
-    const [qwen, deepseek, gemini] = AGENTS;
-
-    try {
-      // الجولة 1: 3 أفكار ملموسة فقط
-      setStatus("الجولة 1/3: Qwen Coder يطرح 3 أفكار...");
-      const r1 = await askAgentWithRetry(
-        qwen,
-        "أنت معماري منتجات مباشر. أجب عن سؤال المستخدم بـ 3 أفكار ملموسة فقط، كل فكرة في سطرين: (اسم الفكرة - الفئة المستهدفة - مصدر الدخل). ممنوع المقدمات الطويلة أو شرح البنية التقنية العامة.",
-        question
-      );
-      state.messages.push({
-        type: "agent",
-        round: 1,
-        agentName: qwen.name,
-        role: qwen.role,
-        color: qwen.color,
-        text: r1.text,
-        error: !r1.ok
-      });
-      renderFeed();
-      if (!r1.ok && !getApiKey()) return;
-
-      await sleep(1200);
-
-      // الجولة 2: نقد فكرة واحدة وتعديل فوري
-      setStatus("الجولة 2/3: DeepSeek ينتقد فكرة واحدة...");
-      const r2 = await askAgentWithRetry(
-        deepseek,
-        "أنت ناقد عملي حاد. اختر فكرة واحدة فقط من رد Qwen Coder، واذكر: 1) أضعف نقطة فيها 2) كيف تعالجها خلال أسبوع. حد أقصى 5 أسطر بالعربية.",
-        `السؤال: ${question}\nرد Qwen Coder:\n${r1.text}`
-      );
-      const criticText = r2.ok
-        ? r2.text
-        : `تعذّر وصول رد الناقد في هذه الجولة (${r2.text}). سأتابع التحكيم بناءً على طرح المعماري.`;
-
-      state.messages.push({
-        type: "agent",
-        round: 2,
-        agentName: deepseek.name,
-        role: deepseek.role,
-        color: deepseek.color,
-        text: criticText,
-        error: !r2.ok
-      });
-      renderFeed();
-
-      await sleep(1200);
-
-      // الجولة 3: قرار نهائي من 3 أسطر فقط
-      setStatus("الجولة 3/3: Gemini / Judge يحسم القرار...");
-      const r3 = await askAgentWithRetry(
-        gemini,
-        "أنت القاضي النهائي. أخرج قراراً من 3 أسطر فقط بالضبط: السطر 1: الفكرة الفائزة. السطر 2: أول خطوة تنفيذ اليوم. السطر 3: سؤال توضيحي واحد فقط. ممنوع القوائم الطويلة.",
-        `السؤال: ${question}\n\nالمعماري:\n${r1.text}\n\nالناقد:\n${criticText}`
-      );
-      state.messages.push({
-        type: "agent",
-        round: 3,
-        agentName: gemini.name,
-        role: gemini.role,
-        color: gemini.color,
-        text: r3.text,
-        error: !r3.ok
-      });
-      renderFeed();
-      setStatus(r3.ok ? "اكتمل الحوار." : "اكتمل الحوار مع تنبيه اتصال.");
-    } finally {
-      state.running = false;
-      if (sendBtn) {
-        sendBtn.disabled = false;
-        sendBtn.textContent = "إرسال للحوار";
-      }
-    }
+    await executeRounds(1);
   }
 
   if (document.readyState === "loading") {
