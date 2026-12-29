@@ -4,10 +4,7 @@
   const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
 
   const FALLBACK_MODELS = [
-    "openrouter/free",
-    "deepseek/deepseek-chat-v3-0324:free",
-    "qwen/qwen-2.5-coder-32b-instruct:free",
-    "google/gemini-2.0-flash-exp:free"
+    "openrouter/free"
   ];
 
   const ROUTE_META = {
@@ -17,9 +14,9 @@
   };
 
   const AGENTS = [
-    { id: "qwen", round: 1, name: "Draft", model: "qwen/qwen-2.5-coder-32b-instruct:free", maxTokens: 550, temperature: 0.5 },
-    { id: "deepseek", round: 2, name: "Audit", model: "deepseek/deepseek-chat-v3-0324:free", maxTokens: 450, temperature: 0.35 },
-    { id: "gemini", round: 3, name: "Judge", model: "google/gemini-2.0-flash-exp:free", maxTokens: 600, temperature: 0.25 }
+    { id: "qwen", round: 1, name: "Draft", model: "openrouter/free", maxTokens: 550, temperature: 0.5 },
+    { id: "deepseek", round: 2, name: "Audit", model: "openrouter/free", maxTokens: 450, temperature: 0.35 },
+    { id: "gemini", round: 3, name: "Judge", model: "openrouter/free", maxTokens: 600, temperature: 0.25 }
   ];
 
   const state = {
@@ -121,7 +118,7 @@
 
       if (!res.ok) {
         const errBody = await res.text().catch(() => "");
-        return { ok: false, text: `فشل (${res.status}): ${errBody.slice(0, 120)}` };
+        return { ok: false, text: `فشل (${res.status}): ${errBody.slice(0, 140)}` };
       }
 
       const data = await res.json();
@@ -137,7 +134,8 @@
   }
 
   async function askAgentSmart(agent, systemPrompt, userPrompt) {
-    const models = Array.from(new Set([getModel(), agent.model, ...FALLBACK_MODELS].filter(Boolean)));
+    const savedModel = getModel();
+    const models = Array.from(new Set(["openrouter/free", savedModel, agent.model, ...FALLBACK_MODELS].filter(Boolean)));
     let last = { ok: false, text: "تعذّر الوصول للمزوّد." };
     for (let i = 0; i < models.length; i++) {
       const r = await askAgent(agent, systemPrompt, userPrompt, models[i]);
