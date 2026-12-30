@@ -4,7 +4,7 @@
   const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
   const DEFAULT_MODEL = "openrouter/free";
   const REQUEST_TIMEOUT_MS = 45000;
-  const TOTAL_BUDGET_MS = 68000;
+  const TOTAL_BUDGET_MS = 75000;
 
   const ROUTE_META = {
     code: { label: "مسار: كود ومنطق", badgeBg: "#dbeafe", badgeColor: "#1d4ed8" },
@@ -13,9 +13,9 @@
   };
 
   const AGENTS = [
-    { id: "draft", round: 1, name: "Draft", maxTokens: 420, temperature: 0.5 },
-    { id: "audit", round: 2, name: "Audit", maxTokens: 320, temperature: 0.35 },
-    { id: "judge", round: 3, name: "Judge", maxTokens: 450, temperature: 0.25 }
+    { id: "draft", round: 1, name: "Draft", maxTokens: 520, temperature: 0.5 },
+    { id: "audit", round: 2, name: "Audit", maxTokens: 380, temperature: 0.35 },
+    { id: "judge", round: 3, name: "Judge", maxTokens: 520, temperature: 0.25 }
   ];
 
   const state = {
@@ -95,13 +95,25 @@
     return "";
   }
 
-  async function askAgent(agent, systemPrompt, userPrompt, modelOverride, timeoutMs = REQUEST_TIMEOUT_MS) {
+  function parseEmptyReason(data, model) {
+    const choice = data?.choices?.[0];
+    if (!choice) return `رد فارغ من ${model} (لا توجد اختيارات في الاستجابة).`;
+    const msg = choice.message || {};
+    if (typeof msg.refusal === "string" && msg.refusal.trim()) {
+      return `رفض المزوّد (${model}): ${msg.refusal.trim().slice(0, 140)}`;
+    }
+    const reason = choice.finish_reason || choice.native_finish_reason || "unknown";
+    return `رد فارغ من ${model} (finish_reason: ${reason}).`;
+  }
+
+  async function askAgent(agent, systemPrompt, userPrompt, modelOverride, timeoutMs = REQUEST_TIMEOUT_MS, maxTokensOverride = null) {
     const apiKey = getApiKey();
-    if (!apiKey) return { ok: false, text: "أدخل مفتاح OpenRouter أولاً من زر «🔑 المفتاح»." };
+    if (!apiKey) return { ok: false, empty: false, text: "أدخل مفتاح OpenRouter أولاً من زر «🔑 المفتاح»." };
 
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
     const model = modelOverride || getModel();
+    const maxTokens = maxTokensOverride || agent.maxTokens;
 
     try {
       const res = await fetch(ENDPOINT, {
@@ -119,23 +131,31 @@
             { role: "user", content: userPrompt }
           ],
           temperature: agent.temperature,
-          max_tokens: agent.maxTokens
+          max_tokens: maxTokens
         }),
         signal: controller ? controller.signal : undefined
       });
 
       if (!res.ok) {
         const errBody = await res.text().catch(() => "");
-        return { ok: false, text: `فشل (${res.status}): ${errBody.slice(0, 160)}` };
+        return { ok: false, empty: false, text: `فشل (${res.status}): ${errBody.slice(0, 160)}` };
       }
 
       const data = await res.json();
       const text = extractFinalContent(data);
-      if (!text) return { ok: false, text: `رد فارغ من ${model}.` };
-      if (looksLikePromptLeak(text)) return { ok: false, text: `رد غير صالح (تسريب تعليمات) من ${model}.` };
-      return { ok: true, text, modelUsed: model };
+      if (!text) {
+        return { ok: false, empty: true, text: parseEmptyReason(data, model) };
+      }
+      if (looksLikePromptLeak(text)) {
+        return { ok: false, empty: true, text: `رد غير صالح (تسريب تعليمات) من ${model}.` };
+      }
+      return { ok: true, empty: false, text, modelUsed: model };
     } catch (err) {
-      return { ok: false, text: err?.name === "AbortError" ? "انتهت مهلة الاتصال" : (err?.message || "خطأ شبكة") };
+      return {
+        ok: false,
+        empty: false,
+        text: err?.name === "AbortError" ? "انتهت مهلة الاتصال" : (err?.message || "خطأ شبكة")
+      };
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -144,15 +164,24 @@
   async function askAgentSmart(agent, systemPrompt, userPrompt, remainingBudgetMs = REQUEST_TIMEOUT_MS) {
     const primary = getModel();
     const candidates = primary === DEFAULT_MODEL ? [DEFAULT_MODEL] : [primary, DEFAULT_MODEL];
-    let last = { ok: false, text: "تعذّر الوصول للمزوّد." };
+    let last = { ok: false, empty: false, text: "تعذّر الوصول للمزوّد." };
 
     for (let i = 0; i < candidates.length; i++) {
       const budget = Math.max(8000, Math.min(REQUEST_TIMEOUT_MS, remainingBudgetMs));
-      const r = await askAgent(agent, systemPrompt, userPrompt, candidates[i], budget);
+      let r = await askAgent(agent, systemPrompt, userPrompt, candidates[i], budget);
       if (r.ok) return r;
+
+      if (r.empty && remainingBudgetMs > 14000) {
+        await sleep(1200);
+        const boostedTokens = Math.min(900, Math.round(agent.maxTokens * 1.5));
+        const retryBudget = Math.max(8000, Math.min(REQUEST_TIMEOUT_MS, remainingBudgetMs - 1200));
+        r = await askAgent(agent, systemPrompt, userPrompt, candidates[i], retryBudget, boostedTokens);
+        if (r.ok) return r;
+      }
+
       last = r;
       if (r.text === "انتهت مهلة الاتصال") break;
-      if (i < candidates.length - 1) await sleep(500);
+      if (i < candidates.length - 1) await sleep(600);
     }
     return last;
   }
@@ -208,7 +237,7 @@
         <div style="display:flex;gap:6px;">
           <button id="sj-council-key-btn" type="button" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;cursor:pointer;font-size:12px;">🔑 المفتاح</button>
           <button id="sj-council-clear-btn" type="button" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;cursor:pointer;font-size:12px;">مسح</button>
-          <button id="sj-council-close-btn" type="button" style="padding:7px 12px;border:0;border-radius:10px;background:#0f172a;color:#fff;cursor:pointer;font-size:12px;">✕</button>
+          <button id="sj-council-close-btn" type="button" style="padding:7px 12px;border:0;border-radius:10px;background:#0f766e;color:#fff;cursor:pointer;font-size:12px;">✕</button>
         </div>
       </div>
       <div id="sj-council-key-bar" style="display:none;gap:8px;padding:10px 14px;background:#f0fdfa;border-bottom:1px solid #99f6e4;flex-wrap:wrap;">
