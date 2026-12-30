@@ -4,7 +4,7 @@
   const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
   const DEFAULT_MODEL = "openrouter/free";
   const REQUEST_TIMEOUT_MS = 45000;
-  const TOTAL_BUDGET_MS = 75000;
+  const TOTAL_BUDGET_MS = 85000;
 
   const ROUTE_META = {
     code: { label: "مسار: كود ومنطق", badgeBg: "#dbeafe", badgeColor: "#1d4ed8" },
@@ -13,9 +13,9 @@
   };
 
   const AGENTS = [
-    { id: "draft", round: 1, name: "Draft", maxTokens: 520, temperature: 0.5 },
-    { id: "audit", round: 2, name: "Audit", maxTokens: 380, temperature: 0.35 },
-    { id: "judge", round: 3, name: "Judge", maxTokens: 520, temperature: 0.25 }
+    { id: "draft", round: 1, name: "Draft", maxTokens: 900, temperature: 0.5 },
+    { id: "audit", round: 2, name: "Audit", maxTokens: 650, temperature: 0.35 },
+    { id: "judge", round: 3, name: "Judge", maxTokens: 900, temperature: 0.25 }
   ];
 
   const state = {
@@ -167,14 +167,19 @@
     let last = { ok: false, empty: false, text: "تعذّر الوصول للمزوّد." };
 
     for (let i = 0; i < candidates.length; i++) {
-      const budget = Math.max(8000, Math.min(REQUEST_TIMEOUT_MS, remainingBudgetMs));
+      const budget = Math.max(10000, Math.min(REQUEST_TIMEOUT_MS, remainingBudgetMs));
       let r = await askAgent(agent, systemPrompt, userPrompt, candidates[i], budget);
       if (r.ok) return r;
 
-      if (r.empty && remainingBudgetMs > 14000) {
-        await sleep(1200);
-        const boostedTokens = Math.min(900, Math.round(agent.maxTokens * 1.5));
-        const retryBudget = Math.max(8000, Math.min(REQUEST_TIMEOUT_MS, remainingBudgetMs - 1200));
+      const isNetworkDrop = /failed to fetch|networkerror|load failed/i.test(r.text || "");
+      const shouldRetry = (r.empty || isNetworkDrop) && remainingBudgetMs > 14000;
+
+      if (shouldRetry) {
+        await sleep(isNetworkDrop ? 1500 : 1000);
+        const boostedTokens = r.empty
+          ? Math.min(2000, Math.max(agent.maxTokens * 2, 1200))
+          : agent.maxTokens;
+        const retryBudget = Math.max(10000, Math.min(REQUEST_TIMEOUT_MS, remainingBudgetMs - 1500));
         r = await askAgent(agent, systemPrompt, userPrompt, candidates[i], retryBudget, boostedTokens);
         if (r.ok) return r;
       }
@@ -375,8 +380,8 @@
 
       if (remaining() < 12000) {
         const elapsedMs = Date.now() - startedAt;
-        const best = r1.ok ? r1.text : (r2.ok ? r2.text : "انتهت مهلة الاتصال");
-        state.verdict = { text: best, error: !(r1.ok || r2.ok), modelUsed: r1.modelUsed || r2.modelUsed, fallback: true, elapsedMs };
+        const best = r2.ok ? r2.text : (r1.ok ? r1.text : "انتهت مهلة الاتصال");
+        state.verdict = { text: best, error: !(r1.ok || r2.ok), modelUsed: r2.modelUsed || r1.modelUsed, fallback: true, elapsedMs };
         setStatus("تم عرض أفضل إجابة متاحة.");
         return;
       }
@@ -390,11 +395,14 @@
       if (r3.ok) {
         state.verdict = { text: r3.text, error: false, modelUsed: r3.modelUsed, elapsedMs };
         setStatus("تم الحسم.");
+      } else if (r2.ok) {
+        state.verdict = { text: r2.text, error: false, modelUsed: r2.modelUsed, fallback: true, elapsedMs };
+        setStatus("تم عرض أفضل إجابة متاحة.");
       } else if (r1.ok) {
         state.verdict = { text: r1.text, error: false, modelUsed: r1.modelUsed, fallback: true, elapsedMs };
         setStatus("تم عرض أفضل إجابة متاحة.");
       } else {
-        state.verdict = { text: r3.text || r1.text || "تعذّر الوصول للمزوّد.", error: true, elapsedMs };
+        state.verdict = { text: r3.text || r2.text || r1.text || "تعذّر الوصول للمزوّد.", error: true, elapsedMs };
         setStatus("تعذّر الحسم.");
       }
     } finally {
