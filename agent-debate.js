@@ -3,6 +3,8 @@
   const MODEL_STORAGE = "sj_or_model_v3";
   const ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";
   const DEFAULT_MODEL = "openrouter/free";
+  const REQUEST_TIMEOUT_MS = 45000;
+  const TOTAL_BUDGET_MS = 68000;
 
   const ROUTE_META = {
     code: { label: "مسار: كود ومنطق", badgeBg: "#dbeafe", badgeColor: "#1d4ed8" },
@@ -11,9 +13,9 @@
   };
 
   const AGENTS = [
-    { id: "draft", round: 1, name: "Draft", maxTokens: 550, temperature: 0.5 },
-    { id: "audit", round: 2, name: "Audit", maxTokens: 450, temperature: 0.35 },
-    { id: "judge", round: 3, name: "Judge", maxTokens: 600, temperature: 0.25 }
+    { id: "draft", round: 1, name: "Draft", maxTokens: 420, temperature: 0.5 },
+    { id: "audit", round: 2, name: "Audit", maxTokens: 320, temperature: 0.35 },
+    { id: "judge", round: 3, name: "Judge", maxTokens: 450, temperature: 0.25 }
   ];
 
   const state = {
@@ -93,7 +95,7 @@
     return "";
   }
 
-  async function askAgent(agent, systemPrompt, userPrompt, modelOverride, timeoutMs = 28000) {
+  async function askAgent(agent, systemPrompt, userPrompt, modelOverride, timeoutMs = REQUEST_TIMEOUT_MS) {
     const apiKey = getApiKey();
     if (!apiKey) return { ok: false, text: "أدخل مفتاح OpenRouter أولاً من زر «🔑 المفتاح»." };
 
@@ -139,15 +141,18 @@
     }
   }
 
-  async function askAgentSmart(agent, systemPrompt, userPrompt) {
+  async function askAgentSmart(agent, systemPrompt, userPrompt, remainingBudgetMs = REQUEST_TIMEOUT_MS) {
     const primary = getModel();
     const candidates = primary === DEFAULT_MODEL ? [DEFAULT_MODEL] : [primary, DEFAULT_MODEL];
     let last = { ok: false, text: "تعذّر الوصول للمزوّد." };
+
     for (let i = 0; i < candidates.length; i++) {
-      const r = await askAgent(agent, systemPrompt, userPrompt, candidates[i]);
+      const budget = Math.max(8000, Math.min(REQUEST_TIMEOUT_MS, remainingBudgetMs));
+      const r = await askAgent(agent, systemPrompt, userPrompt, candidates[i], budget);
       if (r.ok) return r;
       last = r;
-      if (i < candidates.length - 1) await sleep(700);
+      if (r.text === "انتهت مهلة الاتصال") break;
+      if (i < candidates.length - 1) await sleep(500);
     }
     return last;
   }
@@ -212,8 +217,9 @@
         <button id="sj-council-save-key-btn" type="button" style="padding:8px 14px;border:0;border-radius:10px;background:#0f766e;color:#fff;cursor:pointer;font-weight:700;">حفظ</button>
       </div>
       <div id="sj-council-feed" style="flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px;"></div>
-      <div style="padding:10px 14px;background:#fff;border-top:1px solid #cbd5e1;display:flex;gap:8px;align-items:flex-end;">
-        <textarea id="sj-council-input" rows="2" placeholder="اطرح سؤالك..." style="flex:1;padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px;font-family:inherit;font-size:14px;resize:none;"></textarea>
+      <div style="padding:10px 14px;background:#fff;border-top:1px solid #cbd5e1;display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+        <textarea id="sj-council-input" rows="2" placeholder="اطرح سؤالك..." style="flex:1;min-width:180px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px;font-family:inherit;font-size:14px;resize:none;"></textarea>
+        <button id="sj-council-fast-btn" type="button" style="padding:11px 12px;border:1px solid #0f766e;border-radius:12px;background:#f0fdfa;color:#0f766e;font-weight:700;cursor:pointer;white-space:nowrap;">سريع</button>
         <button id="sj-council-send-btn" type="button" style="padding:11px 16px;border:0;border-radius:12px;background:#0f766e;color:#fff;font-weight:700;cursor:pointer;white-space:nowrap;">حسم السؤال</button>
       </div>
     `;
@@ -239,7 +245,8 @@
       state.lastQuestion = ""; state.verdict = null; state.deliberation = []; state.showAudit = false;
       renderFeed(); setStatus("تم المسح.");
     });
-    document.getElementById("sj-council-send-btn").addEventListener("click", () => runAdaptiveVerdict());
+    document.getElementById("sj-council-send-btn").addEventListener("click", () => runAdaptiveVerdict(null, false));
+    document.getElementById("sj-council-fast-btn").addEventListener("click", () => runAdaptiveVerdict(null, true));
     renderFeed();
   }
 
@@ -262,12 +269,13 @@
       ? state.deliberation.map((d) => `<div style="padding:10px 12px;border-radius:12px;background:#f1f5f9;font-size:12.5px;"><strong>${escapeHtml(d.label)}:</strong><div style="white-space:pre-wrap;margin-top:4px;">${formatText(d.text)}</div></div>`).join("")
       : "";
 
+    const tag = v.fallback ? " · إنقاذ تلقائي" : "";
     feed.innerHTML = `
       <div style="padding:9px 12px;border-radius:12px;background:#e2e8f0;font-size:13px;"><strong>السؤال:</strong> ${escapeHtml(state.lastQuestion)}</div>
       <div style="padding:14px;border-radius:14px;background:#fff;border:1.5px solid ${v.error ? "#fca5a5" : "#99f6e4"};font-size:14px;line-height:1.7;">
         <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
           <span style="padding:2px 9px;border-radius:999px;background:${meta.badgeBg};color:${meta.badgeColor};font-size:11.5px;font-weight:700;">${escapeHtml(meta.label)}</span>
-          <span style="font-size:11.5px;color:#64748b;">${escapeHtml([v.modelUsed, v.elapsedMs ? `${(v.elapsedMs / 1000).toFixed(1)} ث` : ""].filter(Boolean).join(" · "))}</span>
+          <span style="font-size:11.5px;color:#64748b;">${escapeHtml([v.modelUsed, v.elapsedMs ? `${(v.elapsedMs / 1000).toFixed(1)} ث` : "", tag.replace(/^ · /, "")].filter(Boolean).join(" · "))}</span>
         </div>
         <div style="white-space:pre-wrap;">${formatText(v.text)}</div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
@@ -280,11 +288,11 @@
     `;
 
     document.getElementById("sj-copy-btn")?.addEventListener("click", () => navigator.clipboard?.writeText(v.text).catch(() => {}));
-    document.getElementById("sj-retry-btn")?.addEventListener("click", () => runAdaptiveVerdict(state.lastQuestion));
+    document.getElementById("sj-retry-btn")?.addEventListener("click", () => runAdaptiveVerdict(state.lastQuestion, false));
     document.getElementById("sj-audit-btn")?.addEventListener("click", () => { state.showAudit = !state.showAudit; renderFeed(); });
   }
 
-  async function runAdaptiveVerdict(overrideQuestion = null) {
+  async function runAdaptiveVerdict(overrideQuestion = null, fastMode = false) {
     if (state.running) return;
     const input = document.getElementById("sj-council-input");
     const question = (overrideQuestion ?? input?.value ?? "").trim();
@@ -300,31 +308,61 @@
     renderFeed();
 
     const startedAt = Date.now();
+    const remaining = () => TOTAL_BUDGET_MS - (Date.now() - startedAt);
     const [draftAgent, auditAgent, judgeAgent] = AGENTS;
 
     try {
-      setStatus("1/3 صياغة…");
+      setStatus(fastMode ? "وضع سريع: صياغة…" : "1/3 صياغة…");
       const p1 = getPrompts(state.route, 1, question, "", "");
-      const r1 = await askAgentSmart(draftAgent, p1.system, p1.user);
+      const r1 = await askAgentSmart(draftAgent, p1.system, p1.user, remaining());
       state.deliberation.push({ label: "صياغة", text: r1.text });
 
-      await sleep(600);
+      if (fastMode) {
+        const elapsedMs = Date.now() - startedAt;
+        if (r1.ok) {
+          state.verdict = { text: r1.text, error: false, modelUsed: r1.modelUsed, elapsedMs };
+          setStatus("تم (وضع سريع).");
+        } else {
+          state.verdict = { text: r1.text || "تعذّر الوصول للمزوّد.", error: true, elapsedMs };
+          setStatus("تعذّر الحسم.");
+        }
+        return;
+      }
+
+      if (remaining() < 12000) {
+        const elapsedMs = Date.now() - startedAt;
+        state.verdict = r1.ok
+          ? { text: r1.text, error: false, modelUsed: r1.modelUsed, fallback: true, elapsedMs }
+          : { text: r1.text || "انتهت مهلة الاتصال", error: true, elapsedMs };
+        setStatus(r1.ok ? "تم عرض أفضل إجابة متاحة." : "انتهت مهلة الاتصال.");
+        return;
+      }
+
+      await sleep(400);
       setStatus("2/3 تدقيق…");
       const p2 = getPrompts(state.route, 2, question, r1.ok ? r1.text : "", "");
-      const r2 = await askAgentSmart(auditAgent, p2.system, p2.user);
+      const r2 = await askAgentSmart(auditAgent, p2.system, p2.user, remaining());
       state.deliberation.push({ label: "تدقيق", text: r2.text });
 
-      await sleep(600);
+      if (remaining() < 12000) {
+        const elapsedMs = Date.now() - startedAt;
+        const best = r1.ok ? r1.text : (r2.ok ? r2.text : "انتهت مهلة الاتصال");
+        state.verdict = { text: best, error: !(r1.ok || r2.ok), modelUsed: r1.modelUsed || r2.modelUsed, fallback: true, elapsedMs };
+        setStatus("تم عرض أفضل إجابة متاحة.");
+        return;
+      }
+
+      await sleep(400);
       setStatus("3/3 حسم…");
       const p3 = getPrompts(state.route, 3, question, r1.ok ? r1.text : "", r2.ok ? r2.text : "");
-      const r3 = await askAgentSmart(judgeAgent, p3.system, p3.user);
+      const r3 = await askAgentSmart(judgeAgent, p3.system, p3.user, remaining());
 
       const elapsedMs = Date.now() - startedAt;
       if (r3.ok) {
         state.verdict = { text: r3.text, error: false, modelUsed: r3.modelUsed, elapsedMs };
         setStatus("تم الحسم.");
       } else if (r1.ok) {
-        state.verdict = { text: r1.text, error: false, modelUsed: r1.modelUsed, elapsedMs };
+        state.verdict = { text: r1.text, error: false, modelUsed: r1.modelUsed, fallback: true, elapsedMs };
         setStatus("تم عرض أفضل إجابة متاحة.");
       } else {
         state.verdict = { text: r3.text || r1.text || "تعذّر الوصول للمزوّد.", error: true, elapsedMs };
